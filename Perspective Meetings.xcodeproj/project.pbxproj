@@ -9,7 +9,7 @@
 /* Begin PBXBuildFile section */
 		9D2CE8BB2EEF547D00774D2F /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = 9D2CE8BA2EEF547D00774D2F /* AppIcon.icon */; };
 		9D2CE8BC2EEF547D00774D2F /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = 9D2CE8BA2EEF547D00774D2F /* AppIcon.icon */; };
-		9DA210C82BC25D1800F913EF /* Start_MeetingApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9DA210C72BC25D1800F913EF /* Start_MeetingApp.swift */; };
+		9DA210C82BC25D1800F913EF /* Perspective_MeetingsApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9DA210C72BC25D1800F913EF /* Perspective_MeetingsApp.swift */; };
 		9DA210CA2BC25D1800F913EF /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9DA210C92BC25D1800F913EF /* ContentView.swift */; };
 		9DA210CC2BC25D1800F913EF /* Item.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9DA210CB2BC25D1800F913EF /* Item.swift */; };
 		9DA210CE2BC25D1900F913EF /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 9DA210CD2BC25D1900F913EF /* Assets.xcassets */; };
@@ -52,16 +52,16 @@
 
 /* Begin PBXFileReference section */
 		9D2CE8BA2EEF547D00774D2F /* AppIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = folder.iconcomposer.icon; path = AppIcon.icon; sourceTree = "<group>"; };
-		9D67C17A2C02594A006EFFA9 /* Start MeetingRelease.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "Start MeetingRelease.entitlements"; sourceTree = "<group>"; };
+		9D67C17A2C02594A006EFFA9 /* Perspective_MeetingsRelease.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "Perspective_MeetingsRelease.entitlements"; sourceTree = "<group>"; };
 		9DA210C42BC25D1800F913EF /* Perspective Meetings.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Perspective Meetings.app"; sourceTree = BUILT_PRODUCTS_DIR; };
-		9DA210C72BC25D1800F913EF /* Start_MeetingApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Start_MeetingApp.swift; sourceTree = "<group>"; };
+		9DA210C72BC25D1800F913EF /* Perspective_MeetingsApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Perspective_MeetingsApp.swift; sourceTree = "<group>"; };
 		9DA210C92BC25D1800F913EF /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		9DA210CB2BC25D1800F913EF /* Item.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Item.swift; sourceTree = "<group>"; };
 		9DA210CD2BC25D1900F913EF /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
-		9DA210CF2BC25D1900F913EF /* Start_Meeting.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Start_Meeting.entitlements; sourceTree = "<group>"; };
+		9DA210CF2BC25D1900F913EF /* Perspective_Meetings.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Perspective_Meetings.entitlements; sourceTree = "<group>"; };
 		9DA210D12BC25D1900F913EF /* Preview Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = "Preview Assets.xcassets"; sourceTree = "<group>"; };
 		9DA210D82BC4F89600F913EF /* Folder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Folder.swift; sourceTree = "<group>"; };
-		9DAE3D452BD0E4600028A0D0 /* Start-Meeting-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "Start-Meeting-Info.plist"; sourceTree = SOURCE_ROOT; };
+		9DAE3D452BD0E4600028A0D0 /* Perspective-Meetings-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "Perspective-Meetings-Info.plist"; sourceTree = SOURCE_ROOT; };
 		9DAE3D462BD585520028A0D0 /* DetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DetailView.swift; sourceTree = "<group>"; };
 		9DC0ACAE2D36068500934D96 /* MeetingsListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeetingsListView.swift; sourceTree = "<group>"; };
 		9DD4ADB32D7FCAC3005B7BE9 /* WidgetKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = WidgetKit.framework; path = System/Library/Frameworks/WidgetKit.framework; sourceTree = SDKROOT; };
@@ -135,15 +135,15 @@
 			isa = PBXGroup;
 			children = (
 				9DC0ACAE2D36068500934D96 /* MeetingsListView.swift */,
-				9D67C17A2C02594A006EFFA9 /* Start MeetingRelease.entitlements */,
-				9DAE3D452BD0E4600028A0D0 /* Start-Meeting-Info.plist */,
-				9DA210C72BC25D1800F913EF /* Start_MeetingApp.swift */,
+				9D67C17A2C02594A006EFFA9 /* Perspective_MeetingsRelease.entitlements */,
+				9DAE3D452BD0E4600028A0D0 /* Perspective-Meetings-Info.plist */,
+				9DA210C72BC25D1800F913EF /* Perspective_MeetingsApp.swift */,
 				9DA210C92BC25D1800F913EF /* ContentView.swift */,
 				9DAE3D462BD585520028A0D0 /* DetailView.swift */,
 				9DA210CB2BC25D1800F913EF /* Item.swift */,
 				9DA210D82BC4F89600F913EF /* Folder.swift */,
 				9DA210CD2BC25D1900F913EF /* Assets.xcassets */,
-				9DA210CF2BC25D1900F913EF /* Start_Meeting.entitlements */,
+				9DA210CF2BC25D1900F913EF /* Perspective_Meetings.entitlements */,
 				9DA210D02BC25D1900F913EF /* Preview Content */,
 			);
 			path = "Perspective Meetings";
@@ -288,7 +288,7 @@
 				9DA210CA2BC25D1800F913EF /* ContentView.swift in Sources */,
 				9DA210CC2BC25D1800F913EF /* Item.swift in Sources */,
 				9DC0ACAF2D36068500934D96 /* MeetingsListView.swift in Sources */,
-				9DA210C82BC25D1800F913EF /* Start_MeetingApp.swift in Sources */,
+				9DA210C82BC25D1800F913EF /* Perspective_MeetingsApp.swift in Sources */,
 				9DAE3D472BD585520028A0D0 /* DetailView.swift in Sources */,
 				9DD4ADF42D7FE1B3005B7BE9 /* MeetingWidgetItem.swift in Sources */,
 				9DA210D92BC4F89600F913EF /* Folder.swift in Sources */,
@@ -442,7 +442,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = YES;
-				CODE_SIGN_ENTITLEMENTS = "Perspective Meetings/Start_Meeting.entitlements";
+				CODE_SIGN_ENTITLEMENTS = "Perspective Meetings/Perspective_Meetings.entitlements";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 44;
 				DEAD_CODE_STRIPPING = YES;
@@ -452,7 +452,7 @@
 				ENABLE_PREVIEWS = YES;
 				ENABLE_USER_SELECTED_FILES = readonly;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_FILE = "Start-Meeting-Info.plist";
+				INFOPLIST_FILE = "Perspective-Meetings-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = Meetings;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.lifestyle";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
@@ -488,7 +488,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = YES;
-				CODE_SIGN_ENTITLEMENTS = "Perspective Meetings/Start MeetingRelease.entitlements";
+				CODE_SIGN_ENTITLEMENTS = "Perspective Meetings/Perspective_MeetingsRelease.entitlements";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 44;
 				DEAD_CODE_STRIPPING = YES;
@@ -498,7 +498,7 @@
 				ENABLE_PREVIEWS = YES;
 				ENABLE_USER_SELECTED_FILES = readonly;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_FILE = "Start-Meeting-Info.plist";
+				INFOPLIST_FILE = "Perspective-Meetings-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = Meetings;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.lifestyle";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
