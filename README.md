@@ -2,12 +2,13 @@
 
 Save a meeting once, then find it by name when it’s time to join. Perspective Meetings keeps links in folders and opens them in the appropriate app or browser. You can keep two meetings called “Standup” and distinguish them by folder.
 
-## Platforms
+## Apple app
 
 | Platform | Status | Start here |
 | --- | --- | --- |
 | iPhone and iPad, macOS, visionOS | SwiftUI app and migration tests | [Build the Apple app](apple/README.md) |
-| Windows | Planned, led by Jeff Bishop | [Windows development](windows/README.md) |
+
+Jeff Bishop leads [Perspective Meetings for Windows](https://github.com/Community-Access/perspective-meetings-windows) in Community Access. Please file Windows issues there.
 
 The Apple app supports keyboard shortcuts, VoiceOver actions, Siri and Spotlight. Signed builds use SwiftData with private iCloud sync. The local simulator build runs without an iCloud account.
 
