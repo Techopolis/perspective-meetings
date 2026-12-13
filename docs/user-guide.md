@@ -21,3 +21,11 @@ On a meeting row, use VoiceOver actions to join, edit or delete. Open the row to
 3. On mobile devices with both an older standalone store and a shared store, choose **Recover Older Meetings** at the top level. Select each meeting you want to copy. Links already saved or in Trash are skipped.
 
 Recovery reads a temporary copy of the older database on this device. It cannot recover a database removed with an app uninstall. Allow time for iCloud changes to arrive before recovering meetings.
+
+## Transfer meetings with a JSON file
+
+In the meetings toolbar, choose **Transfer Meetings** and then **Export Meetings to JSON**. Confirm and save the file somewhere private. It contains all active meetings and folders, including any passcodes in links. Trash is excluded. If a saved link is invalid, correct it before exporting.
+
+Move the file to the other device. On Apple devices, choose **Transfer Meetings** and then **Import Meetings from JSON**. Selecting the file adds new meetings immediately. Existing meetings with matching IDs stay as they are, including those in Trash. The app reports how many it added and skipped.
+
+Transfers are manual. Later edits and deletions do not propagate through the file.

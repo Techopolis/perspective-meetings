@@ -5,6 +5,7 @@ import AppIntents
 
 @main struct Checks {
     @MainActor static func main() async throws {
+        try checkTransfer()
         let original = URL(fileURLWithPath: CommandLine.arguments[1])
         let before = try Data(contentsOf: original)
         let candidates = try OlderMeeting.read(from: original)
@@ -118,5 +119,47 @@ import AppIntents
         } catch MeetingError.missing {}
         precondition(TestSystem.opened.isEmpty && MeetingNavigation.shared.requestedID == nil)
         print("Migration, persistence, matching, folders, metadata, URL validation and deletion passed")
+    }
+}
+
+extension Checks {
+    @MainActor static func checkTransfer() throws {
+        let store = try ModelContainer(for: Item.self, Folder.self, configurations:
+            ModelConfiguration(isStoredInMemoryOnly: true, cloudKitDatabase: .none))
+        let context = store.mainContext
+        let local = Folder(name: "work")
+        context.insert(local)
+        try context.save()
+        let example = try String(contentsOfFile: "../docs/meetings-v1.json", encoding: .utf8)
+        for (original, replacement) in [
+            ("\"version\": 1", "\"version\": 2"),
+            ("https:", "file:"),
+            ("10000000-0000-4000-8000-000000000001", "20000000-0000-4000-8000-000000000002"),
+            ("30000000-0000-4000-8000-000000000003", "40000000-0000-4000-8000-000000000004"),
+            ("\"folderID\": null", "\"folderID\": \"\(UUID())\"")
+        ] {
+            let bad = example.replacingOccurrences(of: original, with: replacement)
+            do {
+                _ = try MeetingArchive.decode(Data(bad.utf8)).merge(into: context)
+                preconditionFailure("Expected invalid archive for \(original)")
+            } catch is MeetingArchive.Failure {}
+        }
+        let archive = try MeetingArchive.decode(Data(example.utf8))
+        let added = try archive.merge(into: context)
+        let items = try context.fetch(FetchDescriptor<Item>())
+        let folders = try context.fetch(FetchDescriptor<Folder>())
+        precondition(added == 2 && items.count == 2 && folders.count == 2)
+        precondition(items.first { $0.folder != nil }?.folder?.parentID == local.folderID)
+        let root = items.first { $0.folderID == nil }!
+        root.isDeleted = true
+        try context.save()
+        let repeated = try archive.merge(into: context)
+        precondition(repeated == 0 && root.inTrash)
+        let output = try MeetingArchive.decode(MeetingArchive.export(from: context))
+        precondition(output.meetings.count == 1 && output.folders.count == 2)
+        precondition(output.meetings.first?.link == archive.meetings.first?.link)
+        precondition(output.meetings.first?.id == archive.meetings.first?.id)
+        precondition(TestSystem.opened.isEmpty)
+        print("JSON validation, folder merge, repeat import, Trash and link round trip passed")
     }
 }
