@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "folders": [
+    {"id": "20000000-0000-4000-8000-000000000002", "name": "Design", "parentID": "10000000-0000-4000-8000-000000000001"},
+    {"id": "10000000-0000-4000-8000-000000000001", "name": "Work"}
+  ],
+  "meetings": [
+    {"id": "30000000-0000-4000-8000-000000000003", "name": "Weekly", "link": "https://example.org/room?pwd=a%2Bb&lang=en", "folderID": "20000000-0000-4000-8000-000000000002"},
+    {"id": "40000000-0000-4000-8000-000000000004", "name": "Weekly", "link": "facetime:hello@example.org", "folderID": null}
+  ]
+}

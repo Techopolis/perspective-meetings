@@ -14,6 +14,8 @@
 		A2A210CE2BC25D1900F913EF /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = A2A210CD2BC25D1900F913EF /* PrivacyInfo.xcprivacy */; };
 		9DA210D22BC25D1900F913EF /* Preview Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 9DA210D12BC25D1900F913EF /* Preview Assets.xcassets */; };
 		9DA210D92BC4F89600F913EF /* Folder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9DA210D82BC4F89600F913EF /* Folder.swift */; };
+		A01000192BC4F89600F913EF /* TransferMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = A01000182BC4F89600F913EF /* TransferMenu.swift */; };
+		A01000092BC4F89600F913EF /* MeetingArchive.swift in Sources */ = {isa = PBXBuildFile; fileRef = A01000082BC4F89600F913EF /* MeetingArchive.swift */; };
 		9DAE3D472BD585520028A0D0 /* DetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9DAE3D462BD585520028A0D0 /* DetailView.swift */; };
 		8DAE3D472BD585520028A0D0 /* MeetingIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8DAE3D462BD585520028A0D0 /* MeetingIntents.swift */; };
 /* End PBXBuildFile section */
@@ -29,6 +31,8 @@
 		9DA210CF2BC25D1900F913EF /* Perspective_Meetings.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Perspective_Meetings.entitlements; sourceTree = "<group>"; };
 		9DA210D12BC25D1900F913EF /* Preview Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = "Preview Assets.xcassets"; sourceTree = "<group>"; };
 		9DA210D82BC4F89600F913EF /* Folder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Folder.swift; sourceTree = "<group>"; };
+		A01000182BC4F89600F913EF /* TransferMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransferMenu.swift; sourceTree = "<group>"; };
+		A01000082BC4F89600F913EF /* MeetingArchive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeetingArchive.swift; sourceTree = "<group>"; };
 		9DAE3D452BD0E4600028A0D0 /* Perspective-Meetings-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = "Perspective-Meetings-Info.plist"; sourceTree = SOURCE_ROOT; };
 		9DAE3D462BD585520028A0D0 /* DetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DetailView.swift; sourceTree = "<group>"; };
 		8DAE3D462BD585520028A0D0 /* MeetingIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeetingIntents.swift; sourceTree = "<group>"; };
@@ -72,6 +76,8 @@
 				8DAE3D462BD585520028A0D0 /* MeetingIntents.swift */,
 				9DA210CB2BC25D1800F913EF /* Item.swift */,
 				9DA210D82BC4F89600F913EF /* Folder.swift */,
+				A01000182BC4F89600F913EF /* TransferMenu.swift */,
+				A01000082BC4F89600F913EF /* MeetingArchive.swift */,
 				9DA210CD2BC25D1900F913EF /* Assets.xcassets */,
 				A2A210CD2BC25D1900F913EF /* PrivacyInfo.xcprivacy */,
 				9DA210CF2BC25D1900F913EF /* Perspective_Meetings.entitlements */,
@@ -165,6 +171,8 @@
 				9DAE3D472BD585520028A0D0 /* DetailView.swift in Sources */,
 				8DAE3D472BD585520028A0D0 /* MeetingIntents.swift in Sources */,
 				9DA210D92BC4F89600F913EF /* Folder.swift in Sources */,
+				A01000192BC4F89600F913EF /* TransferMenu.swift in Sources */,
+				A01000092BC4F89600F913EF /* MeetingArchive.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -317,8 +325,8 @@
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 1.3;
-				"MARKETING_VERSION[sdk=macosx*]" = 1.0;
+				MARKETING_VERSION = 2.0;
+				"MARKETING_VERSION[sdk=macosx*]" = 2.0;
 				XROS_DEPLOYMENT_TARGET = 1.3;
 				PRODUCT_BUNDLE_IDENTIFIER = "online.techopolis.Perspective-Meetings";
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -363,8 +371,8 @@
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 1.3;
-				"MARKETING_VERSION[sdk=macosx*]" = 1.0;
+				MARKETING_VERSION = 2.0;
+				"MARKETING_VERSION[sdk=macosx*]" = 2.0;
 				XROS_DEPLOYMENT_TARGET = 1.3;
 				PRODUCT_BUNDLE_IDENTIFIER = "online.techopolis.Perspective-Meetings";
 				PRODUCT_NAME = "$(TARGET_NAME)";

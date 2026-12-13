@@ -48,6 +48,7 @@ struct ContentView: View {
                 .navigationSplitViewColumnWidth(min: 230, ideal: 300)
 #endif
                 .toolbar {
+                    ToolbarItem { TransferMenu() }
                     ToolbarItem {
                         Button { editor = .folder(nil) } label: {
                             Label("New Folder", systemImage: "folder.badge.plus")
