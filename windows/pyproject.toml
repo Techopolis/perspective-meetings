@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "perspective-meetings-windows"
+version = "0.1.0"
+description = "A local-first Windows meeting link library"
+requires-python = ">=3.10"
+dependencies = ["wxPython>=4.2", "tzdata>=2024.1; sys_platform == 'win32'"]
+
+[project.optional-dependencies]
+outlook = ["msal>=1.28", "requests>=2.31", "pywin32>=306; sys_platform == 'win32'"]
+google = ["google-auth[cryptography]>=2.28"]
+icloud = ["caldav>=3.7,<4", "icalendar>=6,<8", "recurring-ical-events>=3.10.3,<4", "vobject>=0.9.9,<1"]
+updates = ["cryptography>=41"]
+
+[project.scripts]
+perspective-meetings = "perspective_meetings.app:main"
+
+[tool.setuptools.package-data]
+perspective_meetings = ["assets/*.ico", "assets/*.png"]
+
+[tool.setuptools.packages.find]
+include = ["perspective_meetings*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
