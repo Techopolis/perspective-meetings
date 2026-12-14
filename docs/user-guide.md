@@ -96,6 +96,8 @@ Calendar also exports a saved occurrence as ICS. Windows 2.0.0 meeting ICS files
 
 ## iPhone and iPad commands
 
+Settings works like Windows Preferences. Changes are kept when you choose Done. Cancel asks before discarding them and restores your previous settings. Backups and recoveries you ran are not undone.
+
 The More button in the meeting list holds every library command, grouped as File, View, Calendar, Contacts, Tools and Help. With a keyboard, press Command-Shift-P for the command palette. Commands that need a selection explain why they are unavailable.
 
 - **Settings > Meeting List** offers clipboard paste for new meetings: manual, ask first, or fill an empty link automatically. iOS may ask for permission to paste. **Confirmations** lets you skip optional prompts or restore them. Changes apply when you choose Apply.

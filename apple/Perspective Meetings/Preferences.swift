@@ -9,6 +9,8 @@ struct Preferences: View {
         }
     #else
         @State private var selection: SettingsPage?
+        @State private var saved = PreferenceSnapshot()
+        @State private var discard = false
     #endif
     var body: some View {
         NavigationSplitView {
@@ -22,14 +24,14 @@ struct Preferences: View {
                     NavigationLink(value: page) { Label(page.title, systemImage: page.symbol) }
                 }
                 .navigationTitle("Settings")
-                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+                .toolbar { closeButtons }
             #endif
         } detail: {
             #if os(macOS)
                 SettingsDetail(page: page).id(page)
             #else
                 SettingsDetail(page: selection ?? .meetings).id(selection)
-                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+                    .toolbar { closeButtons }
             #endif
         }
         .navigationSplitViewStyle(.balanced)
@@ -37,6 +39,68 @@ struct Preferences: View {
             .frame(minWidth: 675, idealWidth: 760, minHeight: 420, idealHeight: 500)
         #endif
         .onAppear { CalendarStore.shared.refresh() }
+        #if !os(macOS)
+        // Like Windows Preferences, changes are kept only with Done. Cancel restores what was saved.
+        .interactiveDismissDisabled()
+        .confirmationDialog("Discard your settings changes?", isPresented: $discard, titleVisibility: .visible) {
+            Button("Discard Changes", role: .destructive) {
+                saved.restore()
+                dismiss()
+            }
+            Button("Keep Editing", role: .cancel) {}
+        } message: {
+            Text("Backups and recoveries you already ran are not undone.")
+        }
+        #endif
+    }
+
+    #if !os(macOS)
+    @ToolbarContentBuilder private var closeButtons: some ToolbarContent {
+        ToolbarItem(placement: .cancellationAction) {
+            Button("Cancel") {
+                if saved.changed { discard = true } else { dismiss() }
+            }
+        }
+        ToolbarItem(placement: .confirmationAction) {
+            Button("Done") { dismiss() }
+        }
+    }
+    #endif
+}
+
+/// The settings values as they were when Settings opened.
+struct PreferenceSnapshot {
+    static let keys = [
+        "meetingPasteMode", "automaticReminderWindow", "allReminderEvents", "accountReminders",
+        "meetingDateFormat", "zone", "destination", "duration", "showDue", "localAlerts", "snoozeMinutes",
+        "extraLeads", "lead", "showProvider", "counts", "alphabetical", "eventOrder", "eventSort",
+        "eventDescending", "showCalendarSource", "showCalendarProvider", "showEventEnd", "showEventRecurrence",
+    ]
+    private let values: [String: Any]
+    private let defaults: UserDefaults
+
+    init(_ defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        var values = [String: Any]()
+        for key in Self.keys { values[key] = defaults.object(forKey: key) }
+        self.values = values
+    }
+
+    var changed: Bool {
+        Self.keys.contains { key in
+            let before = values[key] as? NSObject
+            let now = defaults.object(forKey: key) as? NSObject
+            return before != now
+        }
+    }
+
+    @MainActor func restore() {
+        guard changed else { return }
+        for key in Self.keys {
+            if let value = values[key] { defaults.set(value, forKey: key) } else { defaults.removeObject(forKey: key) }
+        }
+        Reminders.shared.install()
+        Reminders.shared.update()
     }
 }
 
