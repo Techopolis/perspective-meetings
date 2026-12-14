@@ -107,6 +107,7 @@ The More button in the meeting list holds every library command, grouped as File
 - New account events can list people in the event notes without inviting them. Invitations can save details as text without sending anything.
 - **Help** includes Get Help from Support, Check for Updates and Review Diagnostics Log. The log holds only times, operation names and results.
 - **In place of the Windows tray**, touch and hold the app icon for quick actions: Join Next Meeting (shown with its start time only), Due Reminders, Calendar and New Meeting. The same actions are App Shortcuts for Siri, Spotlight, the Action button and Control Center. For example, say "Join my next meeting in Perspective Meetings."
+- **Next Meeting widget**: add it to the Home Screen or Lock Screen. It shows your next meeting with a reminder and a link, its start time and a Join button. The title is hidden while the device is locked, and no link or passcode is stored in the widget.
 - **In place of starting at Windows sign-in**, turn on Settings > Reminders > Refresh reminders in the background. iOS decides when it runs. Background App Refresh must be on.
 
 ## Mac menus and settings

@@ -32,7 +32,35 @@
 		A01000092BC4F89600F913EF /* MeetingArchive.swift in Sources */ = {isa = PBXBuildFile; fileRef = A01000082BC4F89600F913EF /* MeetingArchive.swift */; };
 		9DAE3D472BD585520028A0D0 /* DetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9DAE3D462BD585520028A0D0 /* DetailView.swift */; };
 		8DAE3D472BD585520028A0D0 /* MeetingIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8DAE3D462BD585520028A0D0 /* MeetingIntents.swift */; };
+		5C0A10010000000000000002 /* MeetingScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C0A10010000000000000001 /* MeetingScreen.swift */; };
+		5C0A10010000000000000003 /* MeetingScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C0A10010000000000000001 /* MeetingScreen.swift */; };
+		5C0A10010000000000000005 /* MeetingsWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C0A10010000000000000004 /* MeetingsWidget.swift */; };
+		5C0A10010000000000000009 /* MeetingsWidget.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 5C0A10010000000000000008 /* MeetingsWidget.appex */; platformFilter = ios; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		5C0A10010000000000000011 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 9DA210BC2BC25D1800F913EF /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 5C0A1001000000000000000B;
+			remoteInfo = MeetingsWidget;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		5C0A1001000000000000000F /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				5C0A10010000000000000009 /* MeetingsWidget.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		9D67C17A2C02594A006EFFA9 /* Perspective MeetingsRelease.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "Perspective MeetingsRelease.entitlements"; sourceTree = "<group>"; };
@@ -64,10 +92,22 @@
 		9DAE3D452BD0E4600028A0D0 /* Perspective-Meetings-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = "Perspective-Meetings-Info.plist"; sourceTree = SOURCE_ROOT; };
 		9DAE3D462BD585520028A0D0 /* DetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DetailView.swift; sourceTree = "<group>"; };
 		8DAE3D462BD585520028A0D0 /* MeetingIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeetingIntents.swift; sourceTree = "<group>"; };
+		5C0A10010000000000000001 /* MeetingScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeetingScreen.swift; sourceTree = "<group>"; };
+		5C0A10010000000000000004 /* MeetingsWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeetingsWidget.swift; sourceTree = "<group>"; };
+		5C0A10010000000000000006 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		5C0A10010000000000000007 /* MeetingsWidget.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = MeetingsWidget.entitlements; sourceTree = "<group>"; };
+		5C0A10010000000000000008 /* MeetingsWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = MeetingsWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
 		9DA210C12BC25D1800F913EF /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5C0A1001000000000000000D /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -81,6 +121,7 @@
 			isa = PBXGroup;
 			children = (
 				9DA210C62BC25D1800F913EF /* Perspective Meetings */,
+				5C0A1001000000000000000A /* MeetingsWidget */,
 				9DA210C52BC25D1800F913EF /* Products */,
 			);
 			sourceTree = "<group>";
@@ -89,6 +130,7 @@
 			isa = PBXGroup;
 			children = (
 				9DA210C42BC25D1800F913EF /* Perspective Meetings.app */,
+				5C0A10010000000000000008 /* MeetingsWidget.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -102,6 +144,7 @@
 				9DA210C92BC25D1800F913EF /* ContentView.swift */,
 				9DAE3D462BD585520028A0D0 /* DetailView.swift */,
 				8DAE3D462BD585520028A0D0 /* MeetingIntents.swift */,
+				5C0A10010000000000000001 /* MeetingScreen.swift */,
 				9DA210CB2BC25D1800F913EF /* Item.swift */,
 				9DA210D82BC4F89600F913EF /* Folder.swift */,
 				A01000182BC4F89600F913EF /* TransferMenu.swift */,
@@ -136,6 +179,16 @@
 			path = "Preview Content";
 			sourceTree = "<group>";
 		};
+		5C0A1001000000000000000A /* MeetingsWidget */ = {
+			isa = PBXGroup;
+			children = (
+				5C0A10010000000000000004 /* MeetingsWidget.swift */,
+				5C0A10010000000000000006 /* Info.plist */,
+				5C0A10010000000000000007 /* MeetingsWidget.entitlements */,
+			);
+			path = MeetingsWidget;
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -146,15 +199,34 @@
 				9DA210C02BC25D1800F913EF /* Sources */,
 				9DA210C12BC25D1800F913EF /* Frameworks */,
 				9DA210C22BC25D1800F913EF /* Resources */,
+				5C0A1001000000000000000F /* Embed Foundation Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				5C0A10010000000000000010 /* PBXTargetDependency */,
 			);
 			name = "Perspective Meetings";
 			productName = "Perspective Meetings";
 			productReference = 9DA210C42BC25D1800F913EF /* Perspective Meetings.app */;
 			productType = "com.apple.product-type.application";
+		};
+		5C0A1001000000000000000B /* MeetingsWidget */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 5C0A10010000000000000012 /* Build configuration list for PBXNativeTarget "MeetingsWidget" */;
+			buildPhases = (
+				5C0A1001000000000000000C /* Sources */,
+				5C0A1001000000000000000D /* Frameworks */,
+				5C0A1001000000000000000E /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = MeetingsWidget;
+			productName = MeetingsWidget;
+			productReference = 5C0A10010000000000000008 /* MeetingsWidget.appex */;
+			productType = "com.apple.product-type.app-extension";
 		};
 /* End PBXNativeTarget section */
 
@@ -168,6 +240,9 @@
 				TargetAttributes = {
 					9DA210C32BC25D1800F913EF = {
 						CreatedOnToolsVersion = 15.3;
+					};
+					5C0A1001000000000000000B = {
+						CreatedOnToolsVersion = 26.0;
 					};
 				};
 			};
@@ -185,6 +260,7 @@
 			projectRoot = "";
 			targets = (
 				9DA210C32BC25D1800F913EF /* Perspective Meetings */,
+				5C0A1001000000000000000B /* MeetingsWidget */,
 			);
 		};
 /* End PBXProject section */
@@ -197,6 +273,13 @@
 				9DA210D22BC25D1900F913EF /* Preview Assets.xcassets in Resources */,
 				9DA210CE2BC25D1900F913EF /* Assets.xcassets in Resources */,
 				A2A210CE2BC25D1900F913EF /* PrivacyInfo.xcprivacy in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5C0A1001000000000000000E /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -229,10 +312,29 @@
 				81B4F5D3DDB5AA9B00A6776E /* CalendarStore.swift in Sources */,
 				9AAB99E68C908985B6A83FF2 /* Schedule.swift in Sources */,
 				A01000092BC4F89600F913EF /* MeetingArchive.swift in Sources */,
+				5C0A10010000000000000002 /* MeetingScreen.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5C0A1001000000000000000C /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				5C0A10010000000000000005 /* MeetingsWidget.swift in Sources */,
+				5C0A10010000000000000003 /* MeetingScreen.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		5C0A10010000000000000010 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			platformFilter = ios;
+			target = 5C0A1001000000000000000B /* MeetingsWidget */;
+			targetProxy = 5C0A10010000000000000011 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		9DA210D32BC25D1900F913EF /* Debug */ = {
@@ -441,6 +543,60 @@
 			};
 			name = Release;
 		};
+		5C0A10010000000000000013 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = MeetingsWidget/MeetingsWidget.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 46;
+				DEVELOPMENT_TEAM = M9SNPTXA44;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = MeetingsWidget/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "Perspective Meetings";
+				IPHONEOS_DEPLOYMENT_TARGET = 17.4;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				MARKETING_VERSION = 2.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "online.techopolis.Perspective-Meetings.Widget";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "WIDGET_EXTENSION $(inherited)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		5C0A10010000000000000014 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = MeetingsWidget/MeetingsWidget.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 46;
+				DEVELOPMENT_TEAM = M9SNPTXA44;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = MeetingsWidget/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "Perspective Meetings";
+				IPHONEOS_DEPLOYMENT_TARGET = 17.4;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				MARKETING_VERSION = 2.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "online.techopolis.Perspective-Meetings.Widget";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "WIDGET_EXTENSION $(inherited)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -458,6 +614,15 @@
 			buildConfigurations = (
 				9DA210D62BC25D1900F913EF /* Debug */,
 				9DA210D72BC25D1900F913EF /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		5C0A10010000000000000012 /* Build configuration list for PBXNativeTarget "MeetingsWidget" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				5C0A10010000000000000013 /* Debug */,
+				5C0A10010000000000000014 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

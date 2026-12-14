@@ -248,6 +248,7 @@ final class MeetingSceneDelegate: NSObject, UIWindowSceneDelegate {
             type: MeetingScreen.newMeeting.rawValue, localizedTitle: "New Meeting", localizedSubtitle: nil,
             icon: UIApplicationShortcutIcon(systemImageName: "plus"), userInfo: nil))
         UIApplication.shared.shortcutItems = items
+        NextMeetingSnapshot.publish(next.map { NextMeetingSnapshot(title: $0.title, start: $0.start, end: $0.end) })
     }
 }
 

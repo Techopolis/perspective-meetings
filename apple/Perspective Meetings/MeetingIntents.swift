@@ -123,35 +123,6 @@ final class MeetingNavigation {
     var requestedScreen: MeetingScreen?
 }
 
-/// Screens other parts of the system can open, the way the Windows tray menu does.
-enum MeetingScreen: String, AppEnum {
-    case due, calendar, newMeeting, joinNext
-    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Screen"
-    static let caseDisplayRepresentations: [MeetingScreen: DisplayRepresentation] = [
-        .due: "Due Reminders", .calendar: "Calendar", .newMeeting: "New Meeting", .joinNext: "Join Next Meeting",
-    ]
-}
-
-struct OpenMeetingScreenIntent: AppIntent {
-    static let title: LocalizedStringResource = "Open Perspective Meetings Screen"
-    static let description = IntentDescription("Open due reminders, the calendar or a new meeting, or join the next linked event.")
-    static let openAppWhenRun = true
-
-    @Parameter(title: "Screen", default: .due)
-    var screen: MeetingScreen
-
-    init() {}
-    init(_ screen: MeetingScreen) { self.screen = screen }
-
-    static var parameterSummary: some ParameterSummary { Summary("Open \(\.$screen)") }
-
-    @MainActor
-    func perform() async throws -> some IntentResult {
-        MeetingNavigation.shared.requestedScreen = screen
-        return .result()
-    }
-}
-
 struct OpenMeetingIntent: OpenIntent {
     static let title: LocalizedStringResource = "Show Saved Meeting"
     static let openAppWhenRun = true
