@@ -54,7 +54,7 @@ Choose Previous Event or Next Event to move through the results. With a keyboard
 
 ## Reminders and invitations
 
-In Settings, choose Reminders to configure the default alert, extra on-device lead times, snooze duration and delivery. Test Notification requests permission if needed. Account alerts use the system Calendar.
+In Settings, choose Reminders to configure the default alert, extra on-device lead times, snooze duration and delivery. Test Notification requests permission if needed. Account alarms use the system Calendar. Mac can optionally schedule additional app reminders.
 
 In Calendar, use **Manage Local Reminders** to change or remove reminders. To edit a particular occurrence, use Edit Reminders on its calendar row. **View Due Reminders** works even if notification permission is denied. Reminders for an occurrence share one row. Join opens the saved link, Snooze defers it and Dismiss stops further alerts for that occurrence. Reminders expire at the end. Up to 60 future notifications are queued. Reopen the app to schedule later ones.
 
@@ -64,7 +64,7 @@ On iPhone, iPad and visionOS, open a saved, supported account event and choose *
 
 In Settings under **Backup and Recovery**, choose **Export Meetings to JSON** for the active library or **Back Up On-Device Events** for local events and reminders. Both files are unencrypted. Recovery adds missing records and keeps existing ones. Neither file includes account calendars, contacts, Trash, favorites or notes.
 
-For one file containing the library with Trash, on-device calendar data, or both, choose **Back Up Selected Data**. A date range includes entire series with at least one overlapping occurrence. In **Recover Apple Backup**, check the counts and choose what to add. Existing IDs stay unchanged. If an occurrence matches a local or readable account event by start time and title or link, recovery skips the entire incoming series. Without calendar access, only local events can be checked. These unencrypted JSON backups are specific to Apple. They exclude favorites, notes, contacts and account events.
+For one file containing the library with Trash, on-device calendar data, or both, choose **Back Up Selected Data**. A date range includes entire series with at least one overlapping occurrence. In **Recover Apple Backup**, check the counts and choose what to add. Existing IDs stay unchanged. If an occurrence matches a local or readable account event by start time and title or link, recovery skips the entire incoming series. Without calendar access, only local events can be checked. These unencrypted JSON backups are specific to Apple. They exclude favorites and private meeting notes. Mac also offers optional account exports below.
 
 ### Recover a Windows backup
 
@@ -93,6 +93,17 @@ To create an ICS file without saving an event, open a meeting and choose **Expor
 
 Calendar also exports a saved occurrence as ICS. Windows 2.0.0 meeting ICS files can be imported. Import ICS opens a draft for one timed event in UTC or a supported named time zone. Simple daily or weekly rules with a count are supported. Check the title, time and link before saving. Use Calendar for other ICS formats.
 
+
+## iPhone and iPad commands
+
+The More button in the meeting list holds every library command, grouped as File, View, Calendar, Contacts, Tools and Help. With a keyboard, press Command-Shift-P for the command palette. Commands that need a selection explain why they are unavailable.
+
+- **Settings > Meeting List** offers clipboard paste for new meetings: manual, ask first, or fill an empty link automatically. iOS may ask for permission to paste. **Confirmations** lets you skip optional prompts or restore them. Changes apply when you choose Apply.
+- **Settings > Reminders** has one Reminder delivery choice: reminder window, notifications, both or neither. The reminder window opens Due Reminders while the app is open. Reminder event scope can cover all supported timed events, including device account calendars for the next 14 days.
+- **Backup and Recovery** can add account calendar occurrences and an address book, with photos, to one combined backup. Recovery can replace the on-device calendar after a confirmation. An undo copy is saved first under Pre-Recovery Copies.
+- **Review or Edit Contact** can load an address book, then search, sort and order fields.
+- New account events can list people in the event notes without inviting them. Invitations can save details as text without sending anything.
+- **Help** includes Get Help from Support, Check for Updates and Review Diagnostics Log. The log holds only times, operation names and results.
 
 ## Mac menus and settings
 
@@ -134,9 +145,41 @@ Press Command-Shift-P to search the command palette. Press F1 for help with the 
 | Import or export library | Command-Option-I or Command-Option-E |
 | Open Apple Contacts | Command-Option-3 |
 | Refresh or read status | F5 or F6 |
+| Open local logs | Command-Option-Shift-D |
+| Check for updates | Command-Option-Shift-U |
 
 Schedule Meeting opens one editor for both on-device and account calendars. Select the destination before saving. Open Apple Contacts launches the system app without copying or sending contact data.
 
 ## Get private help on Mac
 
 Choose **Help → Get Help from Support** or press Command-Option-F2. Enter a subject and message. Review the preview, including the app and macOS versions. Remove any meeting links, passcodes or personal details. Choose **Open Email Draft** to review the message in Mail, or **Copy Message** for webmail. The form uses support@community-access.org and attaches no logs. You decide whether to send it.
+
+## Mac workflows
+
+### Login, menu bar and prompts
+
+Open **Settings → Meeting List → Login, Menu Bar and Confirmations**. Choose whether to open at login and hide minimized windows. Choose **Apply** to save or **Cancel** to leave this panel unchanged. If macOS requests approval, follow the Login Items link. Open Meetings in the menu bar restores a hidden window. **Restore Confirmation Prompts** takes effect when you apply. Changing these preferences cannot suppress confirmation of deletion, replacement or invitations.
+
+### Reminder delivery
+
+In **Settings → Reminders**, choose the reminder window, notifications, both or neither. You can always open Due Reminders. To add alerts for events without explicit reminders, turn on **Apply reminders to all timed events**. If the default is None, this mode uses 15 minutes. It keeps explicit leads and combines duplicate times.
+
+Account reminders require full Calendar access and a separate opt-in. The app reads the next 14 days of timed events, refreshes when Calendar reports changes and on wake, and queues up to 60 future notifications. Calendar can also issue its own alerts. The reminder window requires the app to be running. Closing the window leaves reminders pending.
+
+### Address books, notes and invitations
+
+In **Contacts → Review or Edit Contact**, load address books, choose one and select **Browse Address Book**. Search and sort the results. Reorder columns and customize the organization, email and phone previews. Open a card to edit through macOS. Reload after editing.
+
+When creating an account event, add contacts or typed addresses to the notes. Anyone with access to those notes may see the addresses. Saving notes sends no invitations. To request RSVPs on a saved account event, choose **Prepare Invitations in Calendar**. Confirm copying the addresses, find the event in Calendar, paste into Invitees, review and send there. Other apps can read the clipboard. An emailed ICS copy does not track responses.
+
+### Combined backup and replacement
+
+Under **Backup and Recovery**, choose any combination of local data, account calendar occurrences and a selected address book or all accessible address books. Account calendar copies cover up to 366 days across readable calendars and can include locations, notes, participants and links. Choose a private destination. The combined Mac JSON file is unencrypted and limited to 128 MiB, with a 10 MB local component. The checksums detect corruption and do not authenticate the file. To export only contacts, use **Back Up Contacts as vCard**. Apple may omit unsupported fields.
+
+Choose **Recover Apple Backup** to extract account occurrences as JSON and contacts as vCard. Neither action writes to an account. Choose **Recover** to add missing local records. To replace local data, select only one component, review the warning and confirm **Replace**. This removes records outside the backup, including dates outside a selected range. **Show Pre-Recovery Copies** opens the unencrypted undo files. Use Recover Apple Backup on the previous copy to reverse replacement. The standard iCloud library supports additive recovery only. The portable edition also allows local library replacement.
+
+### Diagnostics, updates and portable data
+
+**Help → Open Log Folder** shows local operation names, times and outcomes. Each log rotates at about 128 KiB and one previous log is retained. Review before sharing. **Check for Updates** queries the public Apple listing on demand. Check beta versions separately in TestFlight.
+
+The portable development build asks for a writable folder. Keep the entire **Perspective Meetings Data** directory together and quit before moving it. It holds meetings, local events, notes, favorites, diagnostic logs and recovery copies. Use one running copy per directory. Preferences, permissions and system notifications remain on the Mac. The portable library does not sync with CloudKit.

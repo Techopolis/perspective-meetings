@@ -37,3 +37,14 @@ Run **bash apple/Tests/menu.sh** with a graphical Mac session. A temporary Swift
 With WINDOWS_REFERENCE pointing to the tagged Community Access 2.0.0 source, run **bash apple/Tests/run.sh**. It generates a temporary combined ZIP and both standalone databases using the Windows code. The Swift harness compares the components and checks reimport, Trash, overnight recurrence, alert leads, a damaged archive and truncation. It also serializes a synthetic contact in memory and verifies that unselected fields are absent. No address book is opened.
 
 On a disposable device profile, check native contact selection, removal, field toggles and export cancellation. Check the recovery time zone and component counts before confirming. Test field ordering with VoiceOver and keyboard event navigation across date headings.
+
+## Mac parity regression
+
+Use a disposable profile and synthetic data. Build the isolated Mac edition with `bash apple/build-portable.sh /private/tmp/pm-portable`. It uses a separate bundle identifier and local ad hoc signing. Confirm the signature with `codesign --verify --strict`. Distribution signing, notarization and upgrades require independent checks.
+
+- Save a meeting, favorite, private note and local event. Quit and switch folders. Verify separation and reopen the first folder. Verify a second Mac can open a copy after quitting.
+- Confirm cancellation leaves the login, menu bar and optional prompt settings unchanged. Test minimize and reopen in multiple windows and disable the menu bar while a window is hidden.
+- Exercise all four reminder delivery combinations and opt in to a test account. Check duplicate lead times, wake, permission revocation, offline events and a newly edited event. Verify system alarms remain unchanged.
+- Back up a synthetic address book including a photo and custom labels. Compare the extracted vCard with the source and document omitted fields. Export account occurrences, inspect dates and participants and confirm no account writes. Damage one component and confirm rejection.
+- Replace one local component, then restore the previous copy. Check a failed save leaves the original intact. Verify library replacement is unavailable in the CloudKit build.
+- Verify screen reader labels, order, focus return and error announcements in each workflow. For invitation tests, review the handoff using controlled addresses and cancel before sending unless delivery is explicitly authorized.
