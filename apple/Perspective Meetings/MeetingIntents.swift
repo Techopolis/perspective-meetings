@@ -119,6 +119,37 @@ struct MeetingQuery: EntityStringQuery {
 final class MeetingNavigation {
     static let shared = MeetingNavigation()
     var requestedID: UUID?
+    /// A screen requested from a shortcut, quick action or the system, opened by the next active window.
+    var requestedScreen: MeetingScreen?
+}
+
+/// Screens other parts of the system can open, the way the Windows tray menu does.
+enum MeetingScreen: String, AppEnum {
+    case due, calendar, newMeeting, joinNext
+    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Screen"
+    static let caseDisplayRepresentations: [MeetingScreen: DisplayRepresentation] = [
+        .due: "Due Reminders", .calendar: "Calendar", .newMeeting: "New Meeting", .joinNext: "Join Next Meeting",
+    ]
+}
+
+struct OpenMeetingScreenIntent: AppIntent {
+    static let title: LocalizedStringResource = "Open Perspective Meetings Screen"
+    static let description = IntentDescription("Open due reminders, the calendar or a new meeting, or join the next linked event.")
+    static let openAppWhenRun = true
+
+    @Parameter(title: "Screen", default: .due)
+    var screen: MeetingScreen
+
+    init() {}
+    init(_ screen: MeetingScreen) { self.screen = screen }
+
+    static var parameterSummary: some ParameterSummary { Summary("Open \(\.$screen)") }
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        MeetingNavigation.shared.requestedScreen = screen
+        return .result()
+    }
 }
 
 struct OpenMeetingIntent: OpenIntent {
@@ -178,6 +209,19 @@ struct MeetingShortcuts: AppShortcutsProvider {
             "Join \(\.$meeting) in \(.applicationName)",
             "Join a meeting in \(.applicationName)"
         ], shortTitle: "Join Meeting", systemImageName: "video")
+        AppShortcut(intent: OpenMeetingScreenIntent(.due), phrases: [
+            "Show due reminders in \(.applicationName)",
+            "Open \(\.$screen) in \(.applicationName)"
+        ], shortTitle: "Due Reminders", systemImageName: "bell")
+        AppShortcut(intent: OpenMeetingScreenIntent(.joinNext), phrases: [
+            "Join my next meeting in \(.applicationName)"
+        ], shortTitle: "Join Next Meeting", systemImageName: "video.badge.checkmark")
+        AppShortcut(intent: OpenMeetingScreenIntent(.calendar), phrases: [
+            "Open my calendar in \(.applicationName)"
+        ], shortTitle: "Calendar", systemImageName: "calendar")
+        AppShortcut(intent: OpenMeetingScreenIntent(.newMeeting), phrases: [
+            "Add a meeting in \(.applicationName)"
+        ], shortTitle: "New Meeting", systemImageName: "plus")
     }
 }
 

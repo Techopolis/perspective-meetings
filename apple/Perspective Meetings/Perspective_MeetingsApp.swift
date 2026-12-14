@@ -4,6 +4,10 @@ import EventKit
 
 @main
 struct Perspective_MeetingsApp: App {
+    #if os(iOS)
+    @UIApplicationDelegateAdaptor(MeetingAppDelegate.self) private var appDelegate
+    @Environment(\.scenePhase) private var phase
+    #endif
     init() {
         #if PORTABLE_MEETINGS
         _ = NSApplication.shared
@@ -29,6 +33,12 @@ struct Perspective_MeetingsApp: App {
                 #endif
         }
         .modelContainer(MeetingStore.container)
+#if os(iOS)
+        .onChange(of: phase) { if phase == .background { BackgroundRefresh.schedule() } }
+        .backgroundTask(.appRefresh(BackgroundRefresh.identifier)) {
+            await BackgroundRefresh.run()
+        }
+#endif
 #if os(macOS)
         .defaultSize(width: 880, height: 560)
         .commands {
@@ -191,3 +201,77 @@ struct UpdateReview: View {
     }
 }
 
+
+#if os(iOS)
+import BackgroundTasks
+
+/// Home Screen quick actions stand in for the Windows tray menu.
+final class MeetingAppDelegate: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication, configurationForConnecting session: UISceneSession,
+                     options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+        if let item = options.shortcutItem { MainActor.assumeIsolated { QuickActions.handle(item) } }
+        let configuration = UISceneConfiguration(name: nil, sessionRole: session.role)
+        configuration.delegateClass = MeetingSceneDelegate.self
+        return configuration
+    }
+}
+
+final class MeetingSceneDelegate: NSObject, UIWindowSceneDelegate {
+    func windowScene(_ windowScene: UIWindowScene, performActionFor shortcutItem: UIApplicationShortcutItem) async -> Bool {
+        await MainActor.run { QuickActions.handle(shortcutItem) }
+    }
+}
+
+@MainActor enum QuickActions {
+    @discardableResult static func handle(_ item: UIApplicationShortcutItem) -> Bool {
+        guard let screen = MeetingScreen(rawValue: item.type) else { return false }
+        MeetingNavigation.shared.requestedScreen = screen
+        return true
+    }
+
+    /// Event titles stay out of the Home Screen, like notification text.
+    static func update(next: Schedule?) {
+        var items = [UIApplicationShortcutItem]()
+        if let next {
+            items.append(UIApplicationShortcutItem(
+                type: MeetingScreen.joinNext.rawValue, localizedTitle: "Join Next Meeting",
+                localizedSubtitle: "Starts " + next.start.formatted(date: .abbreviated, time: .shortened),
+                icon: UIApplicationShortcutIcon(systemImageName: "video"), userInfo: nil))
+        }
+        items.append(UIApplicationShortcutItem(
+            type: MeetingScreen.due.rawValue, localizedTitle: "Due Reminders", localizedSubtitle: nil,
+            icon: UIApplicationShortcutIcon(systemImageName: "bell"), userInfo: nil))
+        items.append(UIApplicationShortcutItem(
+            type: MeetingScreen.calendar.rawValue, localizedTitle: "Calendar", localizedSubtitle: nil,
+            icon: UIApplicationShortcutIcon(systemImageName: "calendar"), userInfo: nil))
+        items.append(UIApplicationShortcutItem(
+            type: MeetingScreen.newMeeting.rawValue, localizedTitle: "New Meeting", localizedSubtitle: nil,
+            icon: UIApplicationShortcutIcon(systemImageName: "plus"), userInfo: nil))
+        UIApplication.shared.shortcutItems = items
+    }
+}
+
+/// Background refresh stands in for starting at Windows sign-in: reminders stay current without opening the app.
+enum BackgroundRefresh {
+    static let identifier = "online.techopolis.Perspective-Meetings.refresh"
+    static var enabled: Bool { UserDefaults.standard.bool(forKey: "backgroundRefresh") }
+
+    @MainActor static func schedule() {
+        guard enabled else {
+            BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: identifier)
+            return
+        }
+        let request = BGAppRefreshTaskRequest(identifier: identifier)
+        request.earliestBeginDate = Date(timeIntervalSinceNow: 15 * 60)
+        do { try BGTaskScheduler.shared.submit(request) } catch { MacLog.record(.reminders, success: false) }
+    }
+
+    @MainActor static func run() async {
+        guard enabled else { return }
+        schedule()
+        CalendarStore.shared.refresh()
+        await Reminders.shared.refreshNow()
+        MacLog.record(.reminders)
+    }
+}
+#endif

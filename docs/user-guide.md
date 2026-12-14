@@ -106,8 +106,12 @@ The More button in the meeting list holds every library command, grouped as File
 - **Review or Edit Contact** can load an address book, then search, sort and order fields.
 - New account events can list people in the event notes without inviting them. Invitations can save details as text without sending anything.
 - **Help** includes Get Help from Support, Check for Updates and Review Diagnostics Log. The log holds only times, operation names and results.
+- **In place of the Windows tray**, touch and hold the app icon for quick actions: Join Next Meeting (shown with its start time only), Due Reminders, Calendar and New Meeting. The same actions are App Shortcuts for Siri, Spotlight, the Action button and Control Center. For example, say "Join my next meeting in Perspective Meetings."
+- **In place of starting at Windows sign-in**, turn on Settings > Reminders > Refresh reminders in the background. iOS decides when it runs. Background App Refresh must be on.
 
 ## Mac menus and settings
+
+Mac Settings works like Windows Preferences. Choose OK to keep changes. Cancel, Escape or closing the window restores the previous settings. Backups and recoveries run right away.
 
 Use Command-comma to open Settings. Choose Calendar in the sidebar to enter the default duration in minutes. Choose Reminders to set the default alert.
 

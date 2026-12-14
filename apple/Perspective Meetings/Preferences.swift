@@ -7,11 +7,12 @@ struct Preferences: View {
         private var selection: Binding<SettingsPage?> {
             Binding(get: { page }, set: { if let value = $0 { page = value } })
         }
+        @State private var accepted = false
     #else
         @State private var selection: SettingsPage?
-        @State private var saved = PreferenceSnapshot()
         @State private var discard = false
     #endif
+    @State private var saved = PreferenceSnapshot()
     var body: some View {
         NavigationSplitView {
             #if os(macOS)
@@ -37,6 +38,27 @@ struct Preferences: View {
         .navigationSplitViewStyle(.balanced)
         #if os(macOS)
             .frame(minWidth: 675, idealWidth: 760, minHeight: 420, idealHeight: 500)
+            // Like Windows Preferences: OK keeps changes, Cancel or closing the window restores them.
+            .safeAreaInset(edge: .bottom) {
+                HStack {
+                    Text("Changes apply when you choose OK. Backups and recoveries run right away.")
+                        .font(.callout)
+                    Spacer()
+                    Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                    Button("OK") {
+                        accepted = true
+                        dismiss()
+                    }.keyboardShortcut(.defaultAction)
+                }.padding()
+            }
+            .onAppear {
+                saved = PreferenceSnapshot()
+                accepted = false
+            }
+            .onDisappear {
+                if !accepted { saved.restore() }
+                accepted = false
+            }
         #endif
         .onAppear { CalendarStore.shared.refresh() }
         #if !os(macOS)
@@ -75,6 +97,7 @@ struct PreferenceSnapshot {
         "meetingDateFormat", "zone", "destination", "duration", "showDue", "localAlerts", "snoozeMinutes",
         "extraLeads", "lead", "showProvider", "counts", "alphabetical", "eventOrder", "eventSort",
         "eventDescending", "showCalendarSource", "showCalendarProvider", "showEventEnd", "showEventRecurrence",
+        "backgroundRefresh",
     ]
     private let values: [String: Any]
     private let defaults: UserDefaults
@@ -110,6 +133,7 @@ private struct SettingsDetail: View {
     @AppStorage("automaticReminderWindow") private var autoWindow = false
     @AppStorage("allReminderEvents") private var allEvents = false
     @AppStorage("accountReminders") private var accountAlerts = false
+    @AppStorage("backgroundRefresh") private var backgroundRefresh = false
     @State private var macOptions = false
     private var delivery: Binding<ReminderDelivery> {
         Binding(get: { ReminderDelivery(window: autoWindow, notifications: localAlerts) }, set: { value in
@@ -186,6 +210,10 @@ private struct SettingsDetail: View {
                             Text("Full Calendar access is required for account reminders.")
                         }
                     }
+                    #if os(iOS)
+                    Toggle("Refresh reminders in the background", isOn: $backgroundRefresh)
+                    Text("Like starting the Windows app at sign-in, this keeps account event reminders current without opening the app. iOS decides when it runs, and Background App Refresh must be on in iOS Settings.")
+                    #endif
                     Toggle("Show due reminders in the meeting list", isOn: $showDue)
                     TestNotificationButton()
                     TextField(

@@ -37,9 +37,9 @@ struct ContentView: View {
     @Environment(\.openSettings) private var openSettings
     @AppStorage("settingsPage") private var settingsPage = SettingsPage.meetings
 #else
-    @Environment(\.openURL) private var openURL
     @State private var showLog = false
 #endif
+    @Environment(\.openURL) private var openURL
     @State private var showRecovery = false
     @State private var olderMeetings: [OlderMeeting] = []
     @State private var showTrash = false
@@ -341,11 +341,31 @@ struct ContentView: View {
         }
         .onChange(of: searchSnapshot, initial: true) { MeetingIndex.update() }
         .onChange(of: MeetingNavigation.shared.requestedID, initial: true) { openRequestedMeeting() }
+        .onChange(of: MeetingNavigation.shared.requestedScreen, initial: true) { openRequestedScreen() }
         .onChange(of: phase) {
             if phase == .active {
                 MeetingIndex.update()
                 Reminders.shared.update()
                 openRequestedMeeting()
+                openRequestedScreen()
+            }
+        }
+    }
+
+    private func openRequestedScreen() {
+        guard phase == .active, let screen = MeetingNavigation.shared.requestedScreen else { return }
+        MeetingNavigation.shared.requestedScreen = nil
+        switch screen {
+        case .due: reminderPage = .due
+        case .calendar: calendar = .calendar
+        case .newMeeting: editor = .meeting(nil)
+        case .joinNext:
+            guard let next = Reminders.shared.nextJoinable(), let url = Item.validatedURL(next.link) else {
+                error = "No upcoming event with a reminder and a meeting link."
+                return
+            }
+            openURL(url) { opened in
+                if !opened { error = "Couldn’t open the meeting link." }
             }
         }
     }

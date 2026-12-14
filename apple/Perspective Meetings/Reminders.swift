@@ -80,6 +80,19 @@ final class Reminders: NSObject, UNUserNotificationCenterDelegate {
         return ReminderPlan(events: events, decisions: decisions, now: now)
     }
 
+    /// The soonest event with a reminder and a valid link that has not ended.
+    func nextJoinable(at now: Date = Date()) -> Schedule? {
+        plan(at: now).live.values
+            .filter { $0.end > now && Item.validatedURL($0.link) != nil }
+            .min { $0.start < $1.start }
+    }
+
+    /// Runs one full refresh and waits for it, for background refresh.
+    func refreshNow() async {
+        update()
+        await work?.value
+    }
+
     private func save(_ values: [String: ReminderPlan.Decision]) {
         guard values != decisions, let data = try? JSONEncoder().encode(values) else { return }
         decisions = values
@@ -119,6 +132,9 @@ final class Reminders: NSObject, UNUserNotificationCenterDelegate {
         let snapshot = plan()
         #if !MEETING_TESTS
         scheduleWindow(snapshot)
+        #endif
+        #if os(iOS) && !MEETING_TESTS
+        QuickActions.update(next: nextJoinable())
         #endif
         save(snapshot.decisions)
         let allowed = notificationsEnabled && [.authorized, .provisional].contains(settings.authorizationStatus)
