@@ -437,6 +437,13 @@ struct ContentView: View {
                 .focused($keyboardRow, equals: folder.folderID)
 #endif
                 .accessibilityFocused($focus, equals: folder.folderID)
+                .contextMenu { LibraryContextMenu(actions: folderActions(folder)) }
+#if !os(macOS)
+                .swipeActions {
+                    Button("Delete", role: .destructive) { deletion = .folder(folder) }
+                    Button("Rename") { startRename(.folder(folder)) }
+                }
+#endif
                 .accessibilityActions { LibraryButtons(actions: folderActions(folder)) }
             }
             ForEach(visibleItems) { item in
@@ -452,7 +459,14 @@ struct ContentView: View {
                 .focused($keyboardRow, equals: item.meetingID)
 #endif
                 .accessibilityFocused($focus, equals: item.meetingID)
+                .contextMenu { LibraryContextMenu(actions: meetingActions(item)) }
                 .accessibilityActions { LibraryButtons(actions: meetingActions(item)) }
+#if !os(macOS)
+                .swipeActions {
+                    Button("Delete", role: .destructive) { deletion = .meeting(item) }
+                    Button("Edit") { editor = .meeting(item) }
+                }
+#endif
             }
             if !searching && !favorites && current == nil && !showAll && items.contains(where: { $0.inTrash }) {
                 Button { showTrash = true } label: { Label("Trash", systemImage: "trash") }
@@ -471,6 +485,10 @@ struct ContentView: View {
                 Text(searching ? "No matching meetings or folders." : favorites ? "Choose Add to Favorites in meeting details." : "Use Add Meeting or New Folder to get started.").foregroundStyle(.secondary)
             }
         }
+#if os(macOS)
+        // Press Delete or Command-Delete on a selected meeting to move it to Trash after a confirmation.
+        .onDeleteCommand { if let selection { deletion = .meeting(selection) } }
+#endif
     }
 
     private func parent(for entry: Entry) -> UUID? {

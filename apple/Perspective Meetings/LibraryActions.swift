@@ -26,6 +26,30 @@ struct LibraryAction: Identifiable {
     }
 }
 
+/// A short context menu: everyday actions first, Delete last, everything else under More Actions.
+struct LibraryContextMenu: View {
+    let actions: [LibraryAction]
+    private static let everyday: [MeetingCommand] = [
+        .join, .details, .edit, .rename, .move, .favorite, .copyLink,
+        .renameFolder, .moveFolder,
+    ]
+    var body: some View {
+        let main = Self.everyday.compactMap { command in actions.first { $0.command == command } }
+        let removal = actions.filter { $0.role == .destructive }
+        let rest = actions.filter { action in
+            action.role != .destructive && !Self.everyday.contains(action.command)
+        }
+        LibraryButtons(actions: main)
+        if !rest.isEmpty {
+            Menu("More Actions") { LibraryButtons(actions: rest) }
+        }
+        if !removal.isEmpty {
+            Divider()
+            LibraryButtons(actions: removal)
+        }
+    }
+}
+
 struct LibraryButtons: View {
     let actions: [LibraryAction]
     var body: some View {

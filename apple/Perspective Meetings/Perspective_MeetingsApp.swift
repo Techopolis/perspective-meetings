@@ -106,6 +106,7 @@ private struct QuickMeetings: View {
                         Button("Details", action: details.run).accessibilityLabel("Details for \(choice.label)")
                     }.buttonStyle(.borderless)
                 }
+                .contextMenu { LibraryButtons(actions: actions) }
             }
             HStack {
                 Button("Open Meetings") { openMain() }

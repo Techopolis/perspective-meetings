@@ -250,6 +250,7 @@ struct CalendarView: View {
             .id(row.id)
             .focused($keyboardEvent, equals: row.id)
             .accessibilityFocused($focusedEvent, equals: row.id)
+            .contextMenu { eventActions(row) }
             .accessibilityActions { eventActions(row) }
         }
     }

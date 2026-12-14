@@ -424,6 +424,7 @@ struct EventListSettings: View {
                         .accessibilityLabel("Move \(field.rawValue) down").disabled(field == fields.last)
                 }
                 .labelStyle(.iconOnly).buttonStyle(.borderless)
+                .contextMenu { moves(field) }
                 .accessibilityActions { moves(field) }
             }
             Button("Reset Event Field Order") { order = "" }
