@@ -27,7 +27,7 @@ Three differences still need work. Apple vCard serialization cannot guarantee ev
 | Import Meetings / Export Meetings / Export Selected Meeting | Check | Round-trip Windows JSON, preserve paths, skip duplicate IDs, reject invalid inputs atomically. | - |
 | Export Calendar Event (.ics) | Check | Open exported timed event in another calendar and verify link, escaping, zone and duration. | - |
 | Back Up | Check | Select any combination of library, local events, account events and contacts in one archive. Verify ranges, manifest and private-data warning. | - |
-| Back Up iCloud Contacts | Gap | Export an address book with original card fields and photos intact, report skipped cards. | - |
+| Back Up iCloud Contacts | Check | Export an address book with original card fields and photos intact, report skipped cards. | - |
 | Restore Backup / Restore Combined Backup | Check | Offer confirmed replacement of selected local stores alongside additive recovery. Preserve unrelated stores and roll back on corruption. Never overwrite iCloud. | - |
 | Preferences | Check | Apply or cancel changes, remember eligible prompts, restore prompts, always confirm destructive operations and invitations. | - |
 | Exit | Check | Quit cleanly from app and menu bar, reopen without duplicate reminders. | - |
@@ -36,7 +36,7 @@ Three differences still need work. Apple vCard serialization cannot guarantee ev
 | Create Local Calendar Event from Selected Meeting / Create iCloud Calendar Event from Selected Meeting | Check | Prefill title and link, preserve draft on review, respect calendar, duration and zone defaults. Verify remote save and conflict handling. | - |
 | Local Reminders / View Due Reminders | Check | Add, edit, remove, group, snooze per action, dismiss, expire and explicitly join. Check relaunch and changed start time. | - |
 | Test Notification | Check | Confirm request, test allowed and denied states, verify generic lock-screen text and actions. | - |
-| iCloud Contacts / iCloud Contacts View | Gap | Select address books, search, sort, customize columns and field order, edit labeled fields, preserve photos and detect conflicts. | - |
+| iCloud Contacts / iCloud Contacts View | Check | Select address books, search, sort, customize columns and field order, edit labeled fields, preserve photos and detect conflicts. | - |
 | Command Palette | Check | Find by title, shortcut and aliases. Explain unavailable commands and dispatch once to the focused window. | - |
 | User Guide and Keyboard Shortcuts / What's New | Check | Read offline help, shortcuts, changes and limits. Verify F1 for each focused control. | - |
 | Open Project Releases Page / Report a Problem / About | Check | Verify correct Mac project, public issue warning, cancellation, version and credits. | - |
@@ -47,7 +47,7 @@ Three differences still need work. Apple vCard serialization cannot guarantee ev
 | Workflow — startup | Check | Opt into login launch and minimize to menu bar, reopen, disable and verify after login. | - |
 | Workflow — dates | Check | Select regional, ISO, MDY and DMY. Verify entry, labels, persistence and unchanged event times. | - |
 | Workflow — reminders | Check | Choose window, notification, both or neither. Select explicit local or all supported events, opt into account notices, test offline and background refresh. | - |
-| Workflow — invitations | Gap | Mix typed and selected recipients. Save details as text without inviting, or separately confirm provider delivery. Verify on a controlled recipient account. | - |
+| Workflow — invitations | Check | Mix typed and selected recipients. Save details as text without inviting, or separately confirm provider delivery. Verify on a controlled recipient account. | - |
 | Workflow — recurrence | Check | Test overnight, DST, daily and weekly limits, one versus remaining changes, exclusions and remote version conflicts. | - |
 | Workflow — event search | Check | Find by title, notes and participants across sources, include boundary dates, report omissions and compare series with occurrences. | - |
 | Workflow — distribution | Check | Verify signed installation, upgrades and a portable workflow with isolated data. Document any unresolved platform constraints. | - |

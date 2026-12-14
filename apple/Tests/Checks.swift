@@ -269,7 +269,47 @@ extension Checks {
         let after = try ModelContext(target).fetch(FetchDescriptor<Item>())
         precondition(after.count == 2 && after.filter(\.inTrash).count == 1 && !after.contains { $0.title == "Replace me" })
         print("Combined account and local data, checksum failure and local replacement passed")
+        try checkContactEditing()
         print("Selective backup preserves Trash and skips existing IDs")
         print("JSON validation, folder merge, repeat import, Trash and link round trip passed")
+    }
+
+    static func checkContactEditing() throws {
+        let card = CNMutableContact()
+        card.givenName = "Ann"
+        card.familyName = "Lee"
+        card.imageData = Data([0xFF, 0xD8, 0xFF, 0x01])
+        card.emailAddresses = [CNLabeledValue(label: CNLabelWork, value: "ann@work.example" as NSString),
+                               CNLabeledValue(label: "Club", value: "ann@club.example" as NSString)]
+        card.phoneNumbers = [CNLabeledValue(label: CNLabelPhoneNumberMobile, value: CNPhoneNumber(stringValue: "555-0100"))]
+        let keptEmail = card.emailAddresses[0].identifier
+        let original = ContactDraft(card)
+        precondition(original.emails.map(\.label) == [ContactDraft.display(CNLabelWork), "Club"])
+        var draft = original
+        precondition(draft.changes(from: original).isEmpty && draft.sameContent(as: ContactDraft(card)))
+        draft.familyName = "Lee-Park"
+        draft.emails.remove(at: 1)
+        draft.phones[0].label = ContactDraft.display(CNLabelHome)
+        draft.urls.append(ContactEntry(label: "Portfolio", value: "https://ann.example"))
+        draft.addresses.append(AddressEntry(label: ContactDraft.display(CNLabelHome), street: "1 Main St", city: "Springfield"))
+        draft.birthday = "1990-04-21"
+        precondition(draft.changes(from: original) == ["Last name", "Birthday", "Email addresses", "Phone numbers", "Addresses", "URLs"])
+        try draft.apply(to: card)
+        precondition(card.familyName == "Lee-Park" && card.imageData == Data([0xFF, 0xD8, 0xFF, 0x01]))
+        precondition(card.emailAddresses.count == 1 && card.emailAddresses[0].identifier == keptEmail)
+        precondition(card.emailAddresses[0].label == CNLabelWork)
+        precondition(card.phoneNumbers[0].label == CNLabelHome && card.phoneNumbers[0].value.stringValue == "555-0100")
+        precondition(card.urlAddresses[0].label == "Portfolio" && card.postalAddresses[0].value.city == "Springfield")
+        precondition(card.birthday?.year == 1990 && card.birthday?.month == 4 && card.birthday?.day == 21)
+        precondition(ContactDraft(card).birthday == "1990-04-21")
+        for bad in ["1990-02-30", "04/21/1990", "1990-13-01"] {
+            draft.birthday = bad
+            precondition((try? draft.birthdayComponents()) == nil)
+        }
+        draft.birthday = "--04-21"
+        let partial = try draft.birthdayComponents()
+        precondition(partial?.year == nil && partial?.month == 4)
+        precondition(!ContactDraft(card).sameContent(as: original))
+        print("Contact editing keeps photos and unchanged entries, maps labels and rejects bad birthdays")
     }
 }

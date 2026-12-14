@@ -190,3 +190,7 @@ Choose **Recover Apple Backup** to extract account occurrences as JSON and conta
 **Help → Open Log Folder** shows local operation names, times and outcomes. Each log rotates at about 128 KiB and one previous log is retained. Review before sharing. **Check for Updates** queries the public Apple listing on demand. Check beta versions separately in TestFlight.
 
 The portable development build asks for a writable folder. Keep the entire **Perspective Meetings Data** directory together and quit before moving it. It holds meetings, local events, notes, favorites, diagnostic logs and recovery copies. Use one running copy per directory. Preferences, permissions and system notifications remain on the Mac. The portable library does not sync with CloudKit.
+
+## Editing contacts on the Mac
+
+Like Windows, choose Contacts, open an address book, select a contact and choose Open Card. The Mac now opens an editor with names, phonetic names, nickname, organization, department, job title, birthday (YYYY-MM-DD), and labeled email addresses, phone numbers, addresses, URLs and related names. Each entry has a label field with a Choose label menu, and Add and Remove buttons. Save Changes lists what changed and asks before saving. If the contact changed somewhere else while it was open, nothing is saved and you are asked to open it again. Photos and other card details are kept. Notes must be edited in Contacts. On iPhone and iPad, the Apple contact editor opens instead.

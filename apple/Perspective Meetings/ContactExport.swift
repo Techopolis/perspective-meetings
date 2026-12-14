@@ -366,6 +366,10 @@ struct SelectedCard: Identifiable {
                     query = ""
                 }
             ) { card in
+                #if os(macOS)
+                // The Mac system card is read-only, so edit with the same fields as Windows.
+                ContactEditor(id: card.id) { presented = nil }
+                #else
                 NavigationStack {
                     SystemContactCard(contact: card.contact, store: card.store)
                         .toolbar {
@@ -374,8 +378,6 @@ struct SelectedCard: Identifiable {
                             }
                         }
                 }
-                #if os(macOS)
-                    .frame(minWidth: 520, minHeight: 550)
                 #endif
             }
             .alert("Contacts", isPresented: Binding(get: { error != nil }, set: { _ in error = nil })) {
@@ -602,3 +604,414 @@ struct AddressBookPicker: View {
     }
 }
 #endif
+
+// MARK: - Contact editing, like the Windows contact editor
+
+/// One labeled entry such as an email, phone number, URL or related name.
+struct ContactEntry: Identifiable, Equatable {
+    var id = UUID()
+    var source: String?
+    var label: String
+    var value: String
+}
+
+/// One labeled postal address.
+struct AddressEntry: Identifiable, Equatable {
+    var id = UUID()
+    var source: String?
+    var label: String
+    var street = "", city = "", state = "", postalCode = "", country = ""
+    var isEmpty: Bool { [street, city, state, postalCode, country].allSatisfy { $0.trimmed.isEmpty } }
+}
+
+/// The editable fields of one contact. Everything else on the card, including the photo, is left alone.
+struct ContactDraft: Equatable {
+    var givenName = "", middleName = "", familyName = "", nickname = ""
+    var phoneticGivenName = "", phoneticFamilyName = ""
+    var organization = "", department = "", jobTitle = ""
+    var birthday = ""
+    var emails: [ContactEntry] = []
+    var phones: [ContactEntry] = []
+    var urls: [ContactEntry] = []
+    var related: [ContactEntry] = []
+    var addresses: [AddressEntry] = []
+
+    static let keys: [CNKeyDescriptor] = [
+        CNContactIdentifierKey, CNContactGivenNameKey, CNContactMiddleNameKey, CNContactFamilyNameKey,
+        CNContactNicknameKey, CNContactPhoneticGivenNameKey, CNContactPhoneticFamilyNameKey,
+        CNContactOrganizationNameKey, CNContactDepartmentNameKey, CNContactJobTitleKey, CNContactBirthdayKey,
+        CNContactEmailAddressesKey, CNContactPhoneNumbersKey, CNContactUrlAddressesKey,
+        CNContactRelationsKey, CNContactPostalAddressesKey,
+    ].map { $0 as CNKeyDescriptor }
+
+    /// Standard labels offered for each kind of entry. Anything else is kept as a custom label.
+    static let emailLabels = [CNLabelHome, CNLabelWork, CNLabelSchool, CNLabelOther]
+    static let phoneLabels = [CNLabelPhoneNumberMobile, CNLabelPhoneNumberiPhone, CNLabelHome, CNLabelWork,
+                              CNLabelPhoneNumberMain, CNLabelOther]
+    static let urlLabels = [CNLabelURLAddressHomePage, CNLabelHome, CNLabelWork, CNLabelOther]
+    static let relatedLabels = [CNLabelContactRelationSpouse, CNLabelContactRelationPartner,
+                                CNLabelContactRelationChild, CNLabelContactRelationParent,
+                                CNLabelContactRelationSibling, CNLabelContactRelationFriend,
+                                CNLabelContactRelationAssistant, CNLabelContactRelationManager]
+    static let addressLabels = [CNLabelHome, CNLabelWork, CNLabelSchool, CNLabelOther]
+
+    static func display(_ raw: String?) -> String {
+        guard let raw, !raw.isEmpty else { return "" }
+        return CNLabeledValue<NSString>.localizedString(forLabel: raw)
+    }
+
+    /// Turns a typed or chosen label back into the stored form.
+    static func raw(_ label: String, from standard: [String]) -> String? {
+        let typed = label.trimmed
+        if typed.isEmpty { return nil }
+        return standard.first { display($0).caseInsensitiveCompare(typed) == .orderedSame || $0 == typed } ?? typed
+    }
+
+    init() {}
+
+    init(_ contact: CNContact) {
+        givenName = contact.givenName
+        middleName = contact.middleName
+        familyName = contact.familyName
+        nickname = contact.nickname
+        phoneticGivenName = contact.phoneticGivenName
+        phoneticFamilyName = contact.phoneticFamilyName
+        organization = contact.organizationName
+        department = contact.departmentName
+        jobTitle = contact.jobTitle
+        if let day = contact.birthday, let month = day.month, let date = day.day {
+            birthday = day.year.map { String(format: "%04d-%02d-%02d", $0, month, date) }
+                ?? String(format: "--%02d-%02d", month, date)
+        }
+        emails = contact.emailAddresses.map {
+            ContactEntry(source: $0.identifier, label: Self.display($0.label), value: $0.value as String)
+        }
+        phones = contact.phoneNumbers.map {
+            ContactEntry(source: $0.identifier, label: Self.display($0.label), value: $0.value.stringValue)
+        }
+        urls = contact.urlAddresses.map {
+            ContactEntry(source: $0.identifier, label: Self.display($0.label), value: $0.value as String)
+        }
+        related = contact.contactRelations.map {
+            ContactEntry(source: $0.identifier, label: Self.display($0.label), value: $0.value.name)
+        }
+        addresses = contact.postalAddresses.map {
+            AddressEntry(
+                source: $0.identifier, label: Self.display($0.label), street: $0.value.street,
+                city: $0.value.city, state: $0.value.state, postalCode: $0.value.postalCode,
+                country: $0.value.country)
+        }
+    }
+
+    /// The birthday as date components, or nil when it is blank. Throws when it isn't YYYY-MM-DD.
+    func birthdayComponents() throws -> DateComponents? {
+        let text = birthday.trimmed
+        if text.isEmpty { return nil }
+        let parts = text.split(separator: "-", omittingEmptySubsequences: false).map(String.init)
+        var components = DateComponents()
+        if parts.count == 3, parts[0].count == 4, let year = Int(parts[0]), let month = Int(parts[1]),
+            let day = Int(parts[2])
+        {
+            components.year = year
+            components.month = month
+            components.day = day
+        } else if parts.count == 4, parts[0].isEmpty, parts[1].isEmpty, let month = Int(parts[2]),
+            let day = Int(parts[3])
+        {
+            components.month = month
+            components.day = day
+        } else {
+            throw ContactEditError.birthday
+        }
+        var check = components
+        check.calendar = Calendar(identifier: .gregorian)
+        if check.year == nil { check.year = 2000 }
+        guard (1...12).contains(components.month ?? 0), check.isValidDate else { throw ContactEditError.birthday }
+        return components
+    }
+
+    /// Names of the fields that differ, for the save confirmation.
+    func changes(from original: Self) -> [String] {
+        var names = [String]()
+        let pairs: [(String, String, String)] = [
+            ("First name", givenName, original.givenName), ("Middle name", middleName, original.middleName),
+            ("Last name", familyName, original.familyName), ("Nickname", nickname, original.nickname),
+            ("Phonetic first name", phoneticGivenName, original.phoneticGivenName),
+            ("Phonetic last name", phoneticFamilyName, original.phoneticFamilyName),
+            ("Organization", organization, original.organization), ("Department", department, original.department),
+            ("Job title", jobTitle, original.jobTitle), ("Birthday", birthday, original.birthday),
+        ]
+        for (name, new, old) in pairs where new.trimmed != old.trimmed { names.append(name) }
+        if emails != original.emails { names.append("Email addresses") }
+        if phones != original.phones { names.append("Phone numbers") }
+        if addresses != original.addresses { names.append("Addresses") }
+        if urls != original.urls { names.append("URLs") }
+        if related != original.related { names.append("Related names") }
+        return names
+    }
+
+    /// Copies the draft onto a fresh copy of the card. Unchanged entries keep their identity.
+    func apply(to contact: CNMutableContact) throws {
+        contact.givenName = givenName.trimmed
+        contact.middleName = middleName.trimmed
+        contact.familyName = familyName.trimmed
+        contact.nickname = nickname.trimmed
+        contact.phoneticGivenName = phoneticGivenName.trimmed
+        contact.phoneticFamilyName = phoneticFamilyName.trimmed
+        contact.organizationName = organization.trimmed
+        contact.departmentName = department.trimmed
+        contact.jobTitle = jobTitle.trimmed
+        contact.birthday = try birthdayComponents()
+
+        func labeled<T>(_ entries: [ContactEntry], existing: [CNLabeledValue<T>], labels: [String],
+                        make: (String) -> T) -> [CNLabeledValue<T>] {
+            entries.filter { !$0.value.trimmed.isEmpty }.map { entry in
+                let label = Self.raw(entry.label, from: labels)
+                let value = make(entry.value.trimmed)
+                if let old = existing.first(where: { $0.identifier == entry.source }) {
+                    return old.settingLabel(label, value: value)
+                }
+                return CNLabeledValue(label: label, value: value)
+            }
+        }
+        contact.emailAddresses = labeled(emails, existing: contact.emailAddresses, labels: Self.emailLabels) {
+            $0 as NSString
+        }
+        contact.phoneNumbers = labeled(phones, existing: contact.phoneNumbers, labels: Self.phoneLabels) {
+            CNPhoneNumber(stringValue: $0)
+        }
+        contact.urlAddresses = labeled(urls, existing: contact.urlAddresses, labels: Self.urlLabels) {
+            $0 as NSString
+        }
+        contact.contactRelations = labeled(related, existing: contact.contactRelations, labels: Self.relatedLabels) {
+            CNContactRelation(name: $0)
+        }
+        let oldAddresses = contact.postalAddresses
+        contact.postalAddresses = addresses.filter { !$0.isEmpty }.map { entry in
+            let address = CNMutablePostalAddress()
+            address.street = entry.street.trimmed
+            address.city = entry.city.trimmed
+            address.state = entry.state.trimmed
+            address.postalCode = entry.postalCode.trimmed
+            address.country = entry.country.trimmed
+            let label = Self.raw(entry.label, from: Self.addressLabels)
+            if let old = oldAddresses.first(where: { $0.identifier == entry.source }) {
+                return old.settingLabel(label, value: address)
+            }
+            return CNLabeledValue(label: label, value: address as CNPostalAddress)
+        }
+    }
+}
+
+enum ContactEditError: LocalizedError {
+    case birthday, changedElsewhere, unavailable
+    var errorDescription: String? {
+        switch self {
+        case .birthday: "Enter the birthday as year, month and day, such as 1990-04-21, or leave it blank."
+        case .changedElsewhere:
+            "This contact changed somewhere else since you opened it. Close it and open it again to see the latest version. Your changes were not saved."
+        case .unavailable: "This contact is no longer available. It may have been deleted."
+        }
+    }
+}
+
+#if !MEETING_TESTS
+    struct ContactEditor: View {
+        let id: String
+        let close: () -> Void
+        @State private var original = ContactDraft()
+        @State private var draft = ContactDraft()
+        @State private var loaded = false
+        @State private var confirming = false
+        @State private var discarding = false
+        @State private var error: String?
+        private var changed: Bool { loaded && draft != original }
+
+        var body: some View {
+            NavigationStack {
+                Form {
+                    if loaded {
+                        Section("Name") {
+                            field("First name", $draft.givenName)
+                            field("Middle name", $draft.middleName)
+                            field("Last name", $draft.familyName)
+                            field("Nickname", $draft.nickname)
+                            field("Phonetic first name", $draft.phoneticGivenName)
+                            field("Phonetic last name", $draft.phoneticFamilyName)
+                        }
+                        Section("Work") {
+                            field("Organization", $draft.organization)
+                            field("Department", $draft.department)
+                            field("Job title", $draft.jobTitle)
+                        }
+                        Section("Birthday") {
+                            field("Birthday, year month day", $draft.birthday)
+                            Text("Use YYYY-MM-DD, such as 1990-04-21. Leave blank for none.")
+                        }
+                        entries("Email", plural: "Email addresses", $draft.emails, labels: ContactDraft.emailLabels)
+                        entries("Phone", plural: "Phone numbers", $draft.phones, labels: ContactDraft.phoneLabels)
+                        addressSection
+                        entries("URL", plural: "URLs", $draft.urls, labels: ContactDraft.urlLabels)
+                        entries("Related name", plural: "Related names", $draft.related,
+                                labels: ContactDraft.relatedLabels)
+                        Section {
+                            Text("Photos and other card details are kept as they are. Notes can only be edited in Contacts.")
+                        }
+                    } else {
+                        ProgressView("Loading contact")
+                    }
+                }
+                .formStyle(.grouped)
+                .navigationTitle("Edit Contact")
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Close") { if changed { discarding = true } else { close() } }
+                    }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Save Changes") {
+                            do {
+                                _ = try draft.birthdayComponents()
+                                confirming = true
+                            } catch let failure { error = failure.localizedDescription }
+                        }
+                        .keyboardShortcut(.defaultAction)
+                        .disabled(!changed)
+                    }
+                }
+            }
+            #if os(macOS)
+            .frame(minWidth: 560, minHeight: 600)
+            #endif
+            .interactiveDismissDisabled(changed)
+            .task { load() }
+            .alert("Save changes to this contact?", isPresented: $confirming) {
+                Button("Save Changes") { save() }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Changed: " + draft.changes(from: original).joined(separator: ", ")
+                     + ". The change syncs to every device that uses this address book.")
+            }
+            .alert("Discard unsaved contact changes?", isPresented: $discarding) {
+                Button("Discard", role: .destructive) { close() }
+                Button("Keep Editing", role: .cancel) {}
+            }
+            .alert("Contact", isPresented: Binding(get: { error != nil }, set: { _ in error = nil })) {
+                Button("OK") {}
+            } message: {
+                Text(error ?? "")
+            }
+        }
+
+        private func field(_ title: String, _ text: Binding<String>) -> some View {
+            TextField(title, text: text).accessibilityLabel(title)
+        }
+
+        @ViewBuilder
+        private func label(_ name: String, _ text: Binding<String>, labels: [String]) -> some View {
+            HStack {
+                TextField(name + " label", text: text).accessibilityLabel(name + " label")
+                Menu("Choose label") {
+                    ForEach(labels, id: \.self) { raw in
+                        Button(ContactDraft.display(raw)) { text.wrappedValue = ContactDraft.display(raw) }
+                    }
+                }
+                .accessibilityLabel("Choose " + name.lowercased() + " label")
+                .fixedSize()
+            }
+        }
+
+        @ViewBuilder
+        private func entries(_ kind: String, plural: String, _ list: Binding<[ContactEntry]>, labels: [String])
+            -> some View
+        {
+            Section(plural) {
+                ForEach(Array(list.wrappedValue.enumerated()), id: \.element.id) { index, entry in
+                    let name = "\(kind) \(index + 1)"
+                    label(name, list[index].label, labels: labels)
+                    field(name, list[index].value)
+                    Button("Remove \(name)", role: .destructive) {
+                        list.wrappedValue.removeAll { $0.id == entry.id }
+                    }
+                }
+                Button("Add \(kind.lowercased())") {
+                    list.wrappedValue.append(ContactEntry(label: ContactDraft.display(labels.first), value: ""))
+                }
+            }
+        }
+
+        private var addressSection: some View {
+            Section("Addresses") {
+                ForEach(Array(draft.addresses.enumerated()), id: \.element.id) { index, entry in
+                    let name = "Address \(index + 1)"
+                    label(name, $draft.addresses[index].label, labels: ContactDraft.addressLabels)
+                    field(name + " street", $draft.addresses[index].street)
+                    field(name + " city", $draft.addresses[index].city)
+                    field(name + " state or province", $draft.addresses[index].state)
+                    field(name + " postal code", $draft.addresses[index].postalCode)
+                    field(name + " country", $draft.addresses[index].country)
+                    Button("Remove \(name)", role: .destructive) {
+                        draft.addresses.removeAll { $0.id == entry.id }
+                    }
+                }
+                Button("Add address") {
+                    draft.addresses.append(AddressEntry(label: ContactDraft.display(CNLabelHome)))
+                }
+            }
+        }
+
+        private func fetch() throws -> CNContact {
+            do { return try CNContactStore().unifiedContact(withIdentifier: id, keysToFetch: ContactDraft.keys) }
+            catch { throw ContactEditError.unavailable }
+        }
+
+        private func load() {
+            do {
+                let contact = try fetch()
+                original = ContactDraft(contact)
+                draft = original
+                loaded = true
+            } catch let failure {
+                error = failure.localizedDescription
+            }
+        }
+
+        private func save() {
+            do {
+                let current = try fetch()
+                // Check the card wasn't changed elsewhere while it was open.
+                guard ContactDraft(current).sameContent(as: original) else { throw ContactEditError.changedElsewhere }
+                guard let copy = current.mutableCopy() as? CNMutableContact else { throw ContactEditError.unavailable }
+                try draft.apply(to: copy)
+                let request = CNSaveRequest()
+                request.update(copy)
+                try CNContactStore().execute(request)
+                MacLog.record(.contacts)
+                close()
+            } catch let failure as ContactEditError {
+                error = failure.localizedDescription
+            } catch {
+                MacLog.record(.contacts, success: false)
+                self.error = "Couldn’t save this contact. Check Contacts access, or edit it in the Contacts app."
+            }
+        }
+    }
+#endif
+
+extension ContactDraft {
+    /// Compares field values, ignoring the editor's own entry ids.
+    func sameContent(as other: Self) -> Bool {
+        func strip(_ list: [ContactEntry]) -> [ContactEntry] {
+            list.map { ContactEntry(id: UUID(uuidString: "00000000-0000-0000-0000-000000000000")!, source: $0.source, label: $0.label, value: $0.value) }
+        }
+        func strip(_ list: [AddressEntry]) -> [AddressEntry] {
+            list.map { var copy = $0; copy.id = UUID(uuidString: "00000000-0000-0000-0000-000000000000")!; return copy }
+        }
+        var a = self, b = other
+        a.emails = strip(a.emails); b.emails = strip(b.emails)
+        a.phones = strip(a.phones); b.phones = strip(b.phones)
+        a.urls = strip(a.urls); b.urls = strip(b.urls)
+        a.related = strip(a.related); b.related = strip(b.related)
+        a.addresses = strip(a.addresses); b.addresses = strip(b.addresses)
+        return a == b
+    }
+}
