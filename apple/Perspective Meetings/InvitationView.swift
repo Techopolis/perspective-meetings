@@ -39,12 +39,13 @@ import SwiftUI
                 ForEach(addresses, id: \.self) { address in
                     Button("Remove \(address)", role: .destructive) { addresses.removeAll { $0 == address } }
                 }
+                Button("Choose Email from Contacts") { picking = true }
                 if MFMailComposeViewController.canSendMail() {
-                    Button("Choose Email from Contacts") { picking = true }
                     Button("Review Email…") { reviewMail = true }.disabled(addresses.isEmpty)
                 } else {
-                    Text("Set up Apple Mail to email participants, or export the event as ICS.")
+                    Text("Set up Apple Mail to email participants, or save the details as text or export the event as ICS.")
                 }
+                InvitationDetailsText(event: row.value, addresses: addresses)
             }
             .sheet(isPresented: $picking) {
                 EmailPicker { email in
@@ -73,7 +74,7 @@ import SwiftUI
         }
     }
 
-    private struct EmailPicker: UIViewControllerRepresentable {
+    struct EmailPicker: UIViewControllerRepresentable {
         let finish: (String?) -> Void
 
         func makeCoordinator() -> Coordinator { Coordinator(finish) }
@@ -209,6 +210,7 @@ private struct ManualRecipient: View {
                     Button("Remove \(email)") { addresses.removeAll { $0 == email } }
                 }
                 Button("Review Email…") { confirm = true }.disabled(addresses.isEmpty)
+                InvitationDetailsText(event: row.value, addresses: addresses)
                 if row.event != nil {
                     Button("Prepare Invitations in Calendar…") { handoff = true }.disabled(addresses.isEmpty)
                 }
@@ -311,17 +313,31 @@ private struct ManualRecipient: View {
     }
 #endif
 
-#if os(macOS)
 struct EventRecipientNotes: View {
     @Binding var recipients: [String]
+    #if !os(macOS)
+    @State private var picking = false
+    #endif
+
+    private func add(_ email: String, name: String) {
+        guard !recipients.contains(where: { $0.caseInsensitiveCompare(email) == .orderedSame || $0.lowercased().hasSuffix("<" + email.lowercased() + ">") }) else { return }
+        recipients.append(name.isEmpty ? email : name + " <" + email + ">")
+    }
 
     var body: some View {
         Section("People in event notes") {
             Text("Names and addresses will be visible to people with calendar access. No invitation will be sent.")
-            MacEmailPicker { email, name in
-                guard !recipients.contains(where: { $0.caseInsensitiveCompare(email) == .orderedSame || $0.lowercased().hasSuffix("<" + email.lowercased() + ">") }) else { return }
-                recipients.append(name.isEmpty ? email : name + " <" + email + ">")
-            }
+            #if os(macOS)
+            MacEmailPicker { email, name in add(email, name: name) }
+            #else
+            Button("Choose Email from Contacts") { picking = true }
+                .sheet(isPresented: $picking) {
+                    EmailPicker { email in
+                        if let email { add(email, name: "") }
+                        picking = false
+                    }
+                }
+            #endif
             ManualRecipient(addresses: $recipients)
             ForEach(recipients, id: \.self) { address in
                 Button("Remove \(address)") { recipients.removeAll { $0 == address } }
@@ -329,4 +345,19 @@ struct EventRecipientNotes: View {
         }
     }
 }
-#endif
+
+/// Event details as plain text, shared or saved without inviting anyone.
+struct InvitationDetailsText: View {
+    let event: Schedule
+    let addresses: [String]
+    private var text: String {
+        var lines = [event.title, "\(event.start.formatted(date: .complete, time: .shortened)) to \(event.end.formatted(date: .complete, time: .shortened))"]
+        if !event.link.isEmpty { lines.append("Join: " + event.link) }
+        if !addresses.isEmpty { lines.append("People: " + addresses.joined(separator: ", ")) }
+        return lines.joined(separator: "\n")
+    }
+    var body: some View {
+        ShareLink("Save or Share Details as Text…", item: text, subject: Text(event.title))
+        Text("Saves the title, times, link and listed addresses as text. No invitation is sent. Links may contain passcodes.")
+    }
+}

@@ -476,11 +476,9 @@ struct EventEditor: View {
                         "Use Calendar to change this event. Shared invitations, series, all-day events and complex alerts are read-only here."
                     )
                 }
-                #if os(macOS)
                 if creating && !destination.isEmpty {
                     EventRecipientNotes(recipients: $recipients)
                 }
-                #endif
                 if let account = row.event {
                     if let location = account.location, !location.isEmpty {
                         LabeledContent("Location", value: location)
@@ -904,7 +902,6 @@ struct CalendarDateInput: View {
 
     var body: some View {
         DatePicker(label, selection: $selection, displayedComponents: includesTime ? [.date, .hourAndMinute] : .date)
-        #if os(macOS)
         Button("Type date for \(label) — \(format.day(selection, in: zone))") {
             input = (format == .regional ? MeetingDateFormat.iso : format).day(selection, in: zone)
             typing = true
@@ -929,8 +926,11 @@ struct CalendarDateInput: View {
                         typing = false
                     }.disabled(proposed == nil).keyboardShortcut(.defaultAction)
                 }
-            }.padding().frame(minWidth: 380).onAppear { focused = true }
+            }.padding()
+            #if os(macOS)
+            .frame(minWidth: 380)
+            #endif
+            .onAppear { focused = true }
         }
-        #endif
     }
 }

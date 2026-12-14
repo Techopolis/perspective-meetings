@@ -94,7 +94,6 @@ struct AppleBackup: Codable, Identifiable {
             Section("Selective Apple backup") {
                 Toggle("Meetings, folders and Trash", isOn: $includeLibrary)
                 Toggle("On-device events and reminders", isOn: $includeCalendar)
-                #if os(macOS)
                 Toggle("Account calendar occurrences", isOn: $includeAccounts)
                 if includeAccounts {
                     Text("All readable device calendars, including notes, links, locations and participants. Select up to 366 days. Repeating events are saved as individual occurrences.")
@@ -108,7 +107,6 @@ struct AppleBackup: Codable, Identifiable {
                     BookExportButton(book: book).disabled(book.isEmpty)
                     Text("Includes all accessible cards in the selected book. Apple vCard export may omit protected or unsupported fields.")
                 }
-                #endif
                 if includeCalendar || includeAccounts {
                     if !includeAccounts { Toggle("Limit event dates", isOn: $limitDates) }
                     if limitDates || includeAccounts {
@@ -151,10 +149,12 @@ struct AppleBackup: Codable, Identifiable {
                     let folder = MeetingFiles.directory.appending(path: "Pre-Recovery")
                     if !NSWorkspace.shared.open(folder) { message = "No recovery copies available." }
                 }
+                #else
+                NavigationLink("Pre-Recovery Copies") { RecoveryCopies() }
                 #endif
                 if reading { ProgressView("Checking backup…") }
                 Text(
-                    "Apple backups exclude favorites, private notes and account credentials. Mac can extract account copies separately."
+                    "Apple backups exclude favorites, private notes and account credentials. Combined backups can include account events and an address book, which you can extract to files but not restore into your accounts."
                 )
             }
             .alert("Save unencrypted data including private links?", isPresented: $confirming) {
@@ -166,9 +166,7 @@ struct AppleBackup: Codable, Identifiable {
                 defaultFilename: "Perspective Meetings Backup"
             ) {
                 if case .failure = $0 { message = "Couldn’t save the backup." }
-                #if os(macOS)
                 if case .success = $0 { MacLog.record(.backup) } else { MacLog.record(.backup, success: false) }
-                #endif
                 document = nil
             }
             .fileImporter(isPresented: $importing, allowedContentTypes: windows ? [.data] : [.json]) { result in
@@ -186,11 +184,7 @@ struct AppleBackup: Codable, Identifiable {
                             let limit = zone == nil ? CombinedExport.limit : WindowsBackup.limit
                             let data = try file.read(upToCount: limit + 1) ?? Data()
                             if let zone { return try WindowsBackup.decode(data, zone: zone) }
-                            #if os(macOS)
                             return try AppleBackup.readMacBackup(data)
-                            #else
-                            return try AppleBackup.decode(data)
-                            #endif
                         }.value
                         reviewedZone = zone?.identifier
                         preview = archive
@@ -205,12 +199,10 @@ struct AppleBackup: Codable, Identifiable {
             .sheet(item: $preview) { archive in
                 BackupReview(archive: archive, windowsZone: reviewedZone) { library, events, replace in
                     preview = nil
-                    #if os(macOS)
                     if replace {
                         replaceLocal(archive, library: library, events: events)
                         return
                     }
-                    #endif
                     Task { await recover(archive, library: library, events: events) }
                 }
             }
@@ -244,7 +236,6 @@ struct AppleBackup: Codable, Identifiable {
                     _ = try AppleBackup.decode(bytes)
                     data = bytes
                 }
-                #if os(macOS)
                 if includeAccounts || includeBook {
                     var accounts: Data?
                     if includeAccounts {
@@ -268,14 +259,12 @@ struct AppleBackup: Codable, Identifiable {
                     data = try CombinedExport(combinedVersion: 1, local: data.map(CombinedExport.Part.init),
                         contacts: cards.map(CombinedExport.Part.init), account: accounts.map(CombinedExport.Part.init)).encoded()
                 }
-                #endif
                 guard let data else { throw MeetingArchive.Failure.invalid }
                 document = JSONDocument(data: data)
                 exporting = true
             } catch { message = error.localizedDescription }
         }
 
-        #if os(macOS)
         private func replaceLocal(_ archive: AppleBackup, library: Bool, events: Bool) {
             do {
                 guard library != events, !context.hasChanges else { throw MeetingArchive.Failure.conflict }
@@ -306,7 +295,6 @@ struct AppleBackup: Codable, Identifiable {
                 message = "Replacement stopped. Close unsaved edits and check the file and available disk space. " + error.localizedDescription
             }
         }
-        #endif
 
         private func recover(_ archive: AppleBackup, library: Bool, events: Bool) async {
             var result = ""
@@ -336,9 +324,7 @@ struct AppleBackup: Codable, Identifiable {
         var body: some View {
             NavigationStack {
                 Form {
-                    #if os(macOS)
                     ExportedParts(archive: archive)
-                    #endif
                     if let windowsZone {
                         Text("Windows local backup").font(.headline).accessibilityAddTraits(.isHeader)
                         Text("Account calendars and contacts are excluded. Original files remain unchanged.")
@@ -357,7 +343,6 @@ struct AppleBackup: Codable, Identifiable {
                         Toggle(
                             "\(calendar.events.count) local events or series and their reminders", isOn: $events)
                     }
-                    #if os(macOS)
                     if events != meetings {
                         #if LOCAL_MEETINGS
                         Button("Replace Selected Local Data…", role: .destructive) { replacing = true }
@@ -371,7 +356,6 @@ struct AppleBackup: Codable, Identifiable {
                     } else if events {
                         Text("To replace local data, select one component at a time.")
                     }
-                    #endif
                     Text(
                         "Recover adds missing records from a trusted backup. Existing items stay unchanged. Event conflicts in local and readable account calendars skip the incoming series. Recovered meetings may sync to your devices."
                     )
@@ -584,7 +568,7 @@ struct CombinedExport: Codable {
     }
 }
 
-#if os(macOS) && !MEETING_TESTS
+#if !MEETING_TESTS
 private struct BookExportButton: View {
     let book: String
     @State private var confirm = false
@@ -644,4 +628,32 @@ private struct ExportedParts: View {
         }
     }
 }
+
+#if !os(macOS)
+/// Undo copies saved before a replacement, shared one file at a time.
+private struct RecoveryCopies: View {
+    private var files: [URL] {
+        let folder = MeetingFiles.directory.appending(path: "Pre-Recovery")
+        let found = (try? FileManager.default.contentsOfDirectory(
+            at: folder, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+        return found.sorted { a, b in
+            let first = (try? a.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+            let second = (try? b.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+            return first > second
+        }
+    }
+    var body: some View {
+        Form {
+            Text("Each copy holds the data that a replacement removed. It is unencrypted and can contain private links. Recover it with Recover Apple Backup.")
+            let copies = files
+            if copies.isEmpty { Text("No recovery copies available.") }
+            ForEach(copies, id: \.self) { file in
+                let date = (try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? Date()
+                ShareLink("Share copy from \(date.formatted(date: .abbreviated, time: .shortened))", item: file)
+            }
+        }
+        .navigationTitle("Pre-Recovery Copies")
+    }
+}
+#endif
 #endif

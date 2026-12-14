@@ -298,6 +298,11 @@ struct SelectedCard: Identifiable {
                                     select(contacts)
                                 }
                             }
+                        AddressBookPicker(book: $book)
+                        Button("Browse Address Book") {
+                            browse()
+                        }.disabled(book.isEmpty || loading)
+                        .onChange(of: book) { selected = []; query = "" }
                     #endif
                     if loading { ProgressView("Opening contact…") }
                     if !selected.isEmpty {
@@ -380,7 +385,6 @@ struct SelectedCard: Identifiable {
             }
         }
 
-        #if os(macOS)
         private func browse() {
             let chosen = book
             loading = true
@@ -399,7 +403,6 @@ struct SelectedCard: Identifiable {
                 }
             }
         }
-        #endif
 
         private func select(_ contacts: [CNContact]) {
             for contact in contacts where !selected.contains(where: { $0.id == contact.identifier }) {
@@ -494,7 +497,7 @@ extension SelectedCard {
     }
 }
 
-#if os(macOS) && !MEETING_TESTS
+#if !MEETING_TESTS
 struct BookChoice: Identifiable, Sendable {
     let id: String
     let name: String
@@ -506,7 +509,16 @@ enum MacDirectory {
         if CNContactStore.authorizationStatus(for: .contacts) == .notDetermined {
             guard try await store.requestAccess(for: .contacts) else { throw CocoaError(.fileReadNoPermission) }
         }
-        return try store.containers(matching: nil).map { BookChoice(id: $0.identifier, name: $0.name) }
+        return try store.containers(matching: nil).enumerated().map { index, container in
+            let kind = switch container.type {
+            case .cardDAV: "iCloud or CardDAV"
+            case .exchange: "Exchange"
+            case .local: "On this device"
+            default: "Other"
+            }
+            let name = container.name.trimmingCharacters(in: .whitespaces)
+            return BookChoice(id: container.identifier, name: name.isEmpty ? "\(kind) address book \(index + 1)" : "\(name), \(kind)")
+        }
     }
 
     static func rows(_ id: String) throws -> [SelectedCard] {
@@ -528,12 +540,39 @@ enum MacDirectory {
         var cards = [CNContact]()
         try CNContactStore().enumerateContacts(with: request) { contact, _ in cards.append(contact) }
         guard !cards.isEmpty else { throw CocoaError(.fileReadNoSuchFile) }
+        #if os(macOS)
         let data = try CNContactVCardSerialization.data(with: cards)
         let restored = try CNContactVCardSerialization.contacts(with: data)
         guard restored.count == cards.count,
               zip(cards, restored).allSatisfy({ $0.imageData == nil || $1.imageData != nil })
         else { throw CocoaError(.fileWriteUnknown) }
+        #else
+        // iOS leaves photos out of vCard serialization, so add each one as a PHOTO property.
+        var data = Data()
+        for card in cards { data.append(try withPhoto(card)) }
+        let restored = try CNContactVCardSerialization.contacts(with: data)
+        guard restored.count == cards.count else { throw CocoaError(.fileWriteUnknown) }
+        #endif
         return data
+    }
+
+    static func withPhoto(_ card: CNContact) throws -> Data {
+        let base = try CNContactVCardSerialization.data(with: [card])
+        guard let photo = card.imageData, !photo.isEmpty,
+              var text = String(data: base, encoding: .utf8), !text.contains("\nPHOTO"),
+              let end = text.range(of: "END:VCARD", options: .backwards) else { return base }
+        let type = photo.starts(with: [0x89, 0x50, 0x4E, 0x47]) ? "PNG" : "JPEG"
+        let value = "PHOTO;ENCODING=b;TYPE=\(type):" + photo.base64EncodedString()
+        var folded = [String]()
+        var rest = Substring(value)
+        folded.append(String(rest.prefix(75)))
+        rest = rest.dropFirst(75)
+        while !rest.isEmpty {
+            folded.append(" " + rest.prefix(74))
+            rest = rest.dropFirst(74)
+        }
+        text.insert(contentsOf: folded.joined(separator: "\r\n") + "\r\n", at: end.lowerBound)
+        return Data(text.utf8)
     }
 }
 
