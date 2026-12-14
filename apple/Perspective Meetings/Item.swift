@@ -50,11 +50,12 @@ extension Item {
     }
 
     static func validatedURL(_ value: String?) -> URL? {
-        guard let text = value?.trimmed, let url = URL(string: text),
+        guard let text = value?.trimmed, text.rangeOfCharacter(from: .controlCharacters) == nil,
+              let url = URL(string: text),
               let scheme = url.scheme?.lowercased() else { return nil }
         switch scheme {
         case "https", "http", "zoommtg", "zoomus", "msteams", "webex", "wbx":
-            guard let host = url.host, !host.isEmpty else { return nil }
+            guard let host = url.host, !host.isEmpty, (url.port ?? 0) <= 65535 else { return nil }
         case "facetime", "facetime-audio":
             guard !url.path.isEmpty || url.host != nil else { return nil }
         default: return nil
@@ -64,12 +65,26 @@ extension Item {
 
     var url: URL? { Self.validatedURL(link) }
 
-    var service: String {
-        let address = (url?.scheme ?? "") + " " + (url?.host ?? "")
-        if address.contains("zoom") { return "Zoom Meeting" }
-        if address.contains("teams") { return "Teams Meeting" }
-        if address.contains("meet.google") { return "Google Meet" }
-        if address.contains("facetime") { return "FaceTime Call" }
+    var service: String { Self.provider(url) }
+
+    static func provider(_ url: URL?) -> String {
+        guard let url, let scheme = url.scheme?.lowercased() else { return "Meeting" }
+        if ["facetime", "facetime-audio"].contains(scheme) { return "FaceTime Call" }
+        guard var host = url.host?.lowercased(), url.user == nil else { return "Meeting" }
+        if host.hasSuffix(".") { host.removeLast() }
+        let providers: [(String, [String], [String])] = [
+            ("Zoom Meeting", ["zoom.us", "zoom.com"], ["zoomus", "zoommtg"]),
+            ("Microsoft Teams", ["teams.microsoft.com", "teams.live.com", "teams.microsoft.us", "teams.cloud.microsoft"], ["msteams"]),
+            ("Google Meet", ["meet.google.com"], []),
+            ("Webex", ["webex.com"], ["webex", "wbx"]),
+            ("FaceTime Call", ["facetime.apple.com"], []),
+            ("GoTo Meeting", ["gotomeeting.com", "meet.goto.com"], []),
+            ("Jitsi Meet", ["meet.jit.si"], []),
+            ("BlueJeans", ["bluejeans.com"], [])
+        ]
+        for (name, domains, schemes) in providers where ["https", "http"].contains(scheme) || schemes.contains(scheme) {
+            if domains.contains(where: { host == $0 || host.hasSuffix("." + $0) }) { return name }
+        }
         return "Meeting"
     }
 
@@ -78,13 +93,14 @@ extension Item {
         guard !inTrash, modelContext != nil, let url else { throw MeetingError.invalid }
 #if MEETING_TESTS
         TestSystem.opened.append(url)
-        let opened = true
-#elseif os(macOS)
+#else
+#if os(macOS)
         let opened = NSWorkspace.shared.open(url)
 #else
         let opened = await UIApplication.shared.open(url)
 #endif
         if !opened { throw MeetingError.unavailable }
+#endif
     }
 }
 

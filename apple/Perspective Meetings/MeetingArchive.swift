@@ -63,15 +63,17 @@ struct MeetingArchive: Codable, Sendable {
         return Self(version: version, folders: ordered, meetings: meetings)
     }
 
-    @MainActor static func export(from context: ModelContext) throws -> Data {
+    @MainActor static func export(from context: ModelContext, only selected: Item? = nil) throws -> Data {
         _ = try MeetingStore.entities(in: context) // Assign stable IDs to pre-upgrade records.
         let folders = try context.fetch(FetchDescriptor<Folder>()).filter { !$0.isSystemFolder }
         let tree = FolderTree(folders)
-        let groups = try folders.map { folder in
+        if let selected, selected.inTrash || selected.modelContext !== context { throw Failure.invalid }
+        let needed = Set(tree.ancestors(selected?.folderID).compactMap(\.folderID))
+        let groups = try folders.filter { selected == nil || $0.folderID.map(needed.contains) == true }.map { folder in
             guard let id = folder.folderID else { throw Failure.invalid }
             return Group(id: id, name: folder.title, parentID: tree.ancestors(id).dropFirst().first?.folderID)
         }
-        let meetings = try context.fetch(FetchDescriptor<Item>()).filter { !$0.inTrash }.map { item in
+        let meetings = try context.fetch(FetchDescriptor<Item>()).filter { !$0.inTrash && (selected == nil || $0 == selected) }.map { item in
             guard let id = item.meetingID else { throw Failure.invalid }
             return Meeting(id: id, name: item.title, link: item.link ?? "",
                            folderID: tree.ancestors(item.folderID).first?.folderID)
@@ -89,7 +91,7 @@ struct MeetingArchive: Codable, Sendable {
         let name: String
     }
 
-    @MainActor func merge(into context: ModelContext) throws -> Int {
+    @MainActor func merge(into context: ModelContext, trashed: Set<UUID> = []) throws -> Int {
         let archive = try validated()
         let existing = try context.fetch(FetchDescriptor<Folder>())
         let known = Set(try context.fetch(FetchDescriptor<Item>()).compactMap(\.meetingID))
@@ -121,6 +123,7 @@ struct MeetingArchive: Codable, Sendable {
         for meeting in meetings where !known.contains(meeting.id) {
             let item = Item(name: meeting.name.trimmed, link: meeting.link)
             item.meetingID = meeting.id
+            item.isDeleted = trashed.contains(meeting.id)
             context.insert(item)
             item.folder = meeting.folderID.flatMap { resolved[$0] }
             item.folderID = item.folder?.folderID
@@ -131,3 +134,35 @@ struct MeetingArchive: Codable, Sendable {
         return added
     }
 }
+
+#if LOCAL_MEETINGS || MEETING_TESTS
+extension MeetingArchive {
+    // A separate context makes the delete and insert one save, without pending UI edits.
+    @MainActor func replaceLocal(in container: ModelContainer, trashed: Set<UUID>) throws {
+        let archive = try validated()
+        guard trashed.isSubset(of: Set(archive.meetings.map(\.id))) else { throw Failure.invalid }
+        let context = ModelContext(container)
+        context.autosaveEnabled = false
+        let oldItems = try context.fetch(FetchDescriptor<Item>())
+        let oldFolders = try context.fetch(FetchDescriptor<Folder>())
+        for item in oldItems { context.delete(item) }
+        for folder in oldFolders { context.delete(folder) }
+        var groups = [UUID: Folder]()
+        for group in archive.folders {
+            let folder = Folder(name: group.name, parentID: group.parentID)
+            folder.folderID = group.id
+            context.insert(folder)
+            groups[group.id] = folder
+        }
+        for record in archive.meetings {
+            let item = Item(name: record.name, link: record.link)
+            item.meetingID = record.id
+            item.isDeleted = trashed.contains(record.id)
+            context.insert(item)
+            item.folderID = record.folderID
+            item.folder = record.folderID.flatMap { groups[$0] }
+        }
+        do { try context.save() } catch { context.rollback(); throw error }
+    }
+}
+#endif

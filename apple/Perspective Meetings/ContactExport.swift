@@ -1,0 +1,565 @@
+import Contacts
+import Foundation
+
+// A temporary copy of just the fields offered for review. Never export an original card wholesale.
+struct SelectedCard: Identifiable {
+    let id: String
+    let given: String
+    let family: String
+    let organization: String
+    let emails: [String]
+    let phones: [String]
+
+    init(_ contact: CNContact) {
+        id = contact.identifier
+        given = contact.isKeyAvailable(CNContactGivenNameKey) ? contact.givenName : ""
+        family = contact.isKeyAvailable(CNContactFamilyNameKey) ? contact.familyName : ""
+        organization = contact.isKeyAvailable(CNContactOrganizationNameKey) ? contact.organizationName : ""
+        emails =
+            contact.isKeyAvailable(CNContactEmailAddressesKey)
+            ? contact.emailAddresses.map { String($0.value) } : []
+        phones =
+            contact.isKeyAvailable(CNContactPhoneNumbersKey)
+            ? contact.phoneNumbers.map { $0.value.stringValue } : []
+    }
+
+    var name: String { [given, family].filter { !$0.isEmpty }.joined(separator: " ") }
+
+    struct Fields {
+        var organization = false
+        var emails = true
+        var phones = false
+    }
+
+    func preview(_ fields: Fields) -> [String] {
+        var values = [name]
+        if fields.organization { values.append(organization) }
+        if fields.emails { values += emails }
+        if fields.phones { values += phones }
+        return values.filter { !$0.isEmpty }
+    }
+
+    static func encode(_ cards: [Self], fields: Fields) throws -> Data {
+        guard !cards.isEmpty, cards.allSatisfy({ !$0.preview(fields).isEmpty }) else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        let contacts = cards.map { card in
+            let contact = CNMutableContact()
+            contact.givenName = card.given
+            contact.familyName = card.family
+            if fields.organization { contact.organizationName = card.organization }
+            if fields.emails {
+                contact.emailAddresses = card.emails.map { CNLabeledValue(label: nil, value: $0 as NSString) }
+            }
+            if fields.phones {
+                contact.phoneNumbers = card.phones.map {
+                    CNLabeledValue(label: nil, value: CNPhoneNumber(stringValue: $0))
+                }
+            }
+            return contact
+        }
+        return try CNContactVCardSerialization.data(with: contacts)
+    }
+}
+
+#if !MEETING_TESTS
+    import ContactsUI
+    import SwiftUI
+    import UniformTypeIdentifiers
+
+    struct ContactExport: View {
+        @Environment(\.dismiss) private var dismiss
+        @State private var cards = [SelectedCard]()
+        @State private var fields = SelectedCard.Fields()
+        @State private var picking = false
+        @State private var confirming = false
+        @State private var document: CardDocument?
+        @State private var exporting = false
+        @State private var failed = false
+        @State private var query = ""
+
+        var body: some View {
+            NavigationStack {
+                Form {
+                    Section("Selected contacts") {
+                        Text(
+                            "Only the fields shown below go into the file. Closing clears this selection. No invitations are sent."
+                        )
+                        #if os(macOS)
+                            CardPicker(add: add)
+                        #else
+                            Button("Choose Contacts…") { picking = true }
+                                .sheet(isPresented: $picking) {
+                                    CardPicker { contacts in
+                                        picking = false
+                                        add(contacts)
+                                    }
+                                }
+                        #endif
+                        Toggle("Include email addresses", isOn: $fields.emails)
+                        Toggle("Include phone numbers", isOn: $fields.phones)
+                        Toggle("Include organization", isOn: $fields.organization)
+                    }
+                    Section("Review \(cards.count) contacts") {
+                        if !cards.isEmpty { TextField("Filter preview only", text: $query) }
+                        ForEach(cards) { card in
+                            let values = card.preview(fields)
+                            if query.searchKey.isEmpty
+                                || values.joined(separator: " ").searchKey.contains(query.searchKey)
+                            {
+                                VStack(alignment: .leading) {
+                                    Text(
+                                        values.isEmpty
+                                            ? "No selected fields available" : values.joined(separator: "\n"))
+                                    Button("Remove from Export", role: .destructive) {
+                                        cards.removeAll { $0.id == card.id }
+                                    }.accessibilityLabel("Remove \(values.first ?? "contact") from export")
+                                }
+                            }
+                        }
+                        Button("Export \(cards.count) Contacts…") { confirming = true }
+                            .disabled(
+                                cards.isEmpty || cards.contains { $0.preview(fields).isEmpty }
+                                    || !query.searchKey.isEmpty)
+                        if !query.searchKey.isEmpty {
+                            Text("Clear the filter to review all contacts before exporting.")
+                        }
+                    }
+                }
+                .formStyle(.grouped)
+                .navigationTitle("Export Selected Contacts")
+                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
+            }
+            #if os(macOS)
+                .frame(minWidth: 480, minHeight: 480)
+            #endif
+            .alert("Save \(cards.count) contacts to an unencrypted vCard?", isPresented: $confirming) {
+                Button("Choose File Location") {
+                    do {
+                        document = CardDocument(data: try SelectedCard.encode(cards, fields: fields))
+                        exporting = true
+                    } catch { failed = true }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Anyone with the file can read the selected contact details. Choose a private location.")
+            }
+            .fileExporter(
+                isPresented: $exporting, document: document, contentType: .vCard,
+                defaultFilename: "Selected Contacts.vcf"
+            ) { result in
+                document = nil
+                switch result {
+                case .success: dismiss()
+                case .failure: failed = true
+                }
+            }
+            .alert("Couldn’t export contacts.", isPresented: $failed) { Button("OK") {} }
+        }
+
+        private func add(_ contacts: [CNContact]) {
+            for contact in contacts where !cards.contains(where: { $0.id == contact.identifier }) {
+                cards.append(SelectedCard(contact))
+            }
+            query = ""
+        }
+    }
+
+    struct CardDocument: FileDocument {
+        static let readableContentTypes: [UTType] = [.vCard]
+        let data: Data
+        init(data: Data) { self.data = data }
+        init(configuration: ReadConfiguration) throws { throw CocoaError(.fileReadUnsupportedScheme) }
+        func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
+            FileWrapper(regularFileWithContents: data)
+        }
+    }
+
+    #if os(macOS)
+        private struct CardPicker: NSViewRepresentable {
+            let add: ([CNContact]) -> Void
+            func makeCoordinator() -> Coordinator { Coordinator(add) }
+            func makeNSView(context: Context) -> NSButton {
+                NSButton(
+                    title: "Choose Contact…", target: context.coordinator, action: #selector(Coordinator.show(_:)))
+            }
+            func updateNSView(_ view: NSButton, context: Context) {}
+            @MainActor final class Coordinator: NSObject, @MainActor CNContactPickerDelegate {
+                let add: ([CNContact]) -> Void
+                let picker = CNContactPicker()
+                init(_ add: @escaping ([CNContact]) -> Void) { self.add = add }
+                @objc func show(_ sender: NSButton) {
+                    picker.delegate = self
+                    picker.showRelative(to: sender.bounds, of: sender, preferredEdge: .maxY)
+                }
+                func contactPicker(_ picker: CNContactPicker, didSelect contact: CNContact) { add([contact]) }
+            }
+        }
+    #else
+        private struct CardPicker: UIViewControllerRepresentable {
+            let add: ([CNContact]) -> Void
+            func makeCoordinator() -> Coordinator { Coordinator(add) }
+            func makeUIViewController(context: Context) -> CNContactPickerViewController {
+                let picker = CNContactPickerViewController()
+                picker.delegate = context.coordinator
+                return picker
+            }
+            func updateUIViewController(_ view: CNContactPickerViewController, context: Context) {}
+            final class Coordinator: NSObject, CNContactPickerDelegate {
+                let add: ([CNContact]) -> Void
+                init(_ add: @escaping ([CNContact]) -> Void) { self.add = add }
+                func contactPicker(_ picker: CNContactPickerViewController, didSelect contacts: [CNContact]) {
+                    add(contacts)
+                }
+                func contactPickerDidCancel(_ picker: CNContactPickerViewController) { add([]) }
+            }
+        }
+    #endif
+#endif
+
+#if !MEETING_TESTS
+    // The contact picker and the editor have different access requirements. Never request
+    // directory access just to choose an invitation address or create a vCard.
+    struct ContactReview: View {
+        @Environment(\.dismiss) private var dismiss
+        @State private var picking = false
+        @State private var selected: [SelectedCard] = []
+        @State private var pending: SelectedCard?
+        @State private var presented: ContactPresentation?
+        @State private var error: String?
+        @State private var loading = false
+        @State private var query = ""
+        @State private var book = ""
+        @AppStorage("contactFieldOrder") private var fieldOrder = "Organization,Emails,Phones"
+        @AppStorage("hiddenContactFields") private var hidden = ""
+        private var detailFields: [String] {
+            let fields = fieldOrder.components(separatedBy: ",")
+            return fields.count == 3 && Set(fields) == Set(["Organization","Emails","Phones"]) ?
+                fields : ["Organization","Emails","Phones"]
+        }
+        private var fieldControls: some View {
+            DisclosureGroup("Card preview fields") {
+                ForEach(detailFields, id: \.self) { field in
+                    Toggle("Show " + field, isOn: Binding(get: { !hidden.contains(field) }, set: { visible in
+                        var values = Set(hidden.split(separator: ",").map(String.init))
+                        if visible { values.remove(field) } else { values.insert(field) }
+                        hidden = values.sorted().joined(separator: ",")
+                    }))
+                    Button("Move " + field + " up") {
+                        var values = detailFields
+                        guard let index = values.firstIndex(of: field), index > 0 else { return }
+                        values.swapAt(index, index - 1)
+                        fieldOrder = values.joined(separator: ",")
+                    }.disabled(field == detailFields.first)
+                }
+            }
+        }
+        private func preview(_ row: SelectedCard) -> some View {
+            DisclosureGroup("Details for " + row.displayName) {
+                ForEach(detailFields.filter { !hidden.contains($0) }, id: \.self) { field in
+                    if field == "Organization", !row.organization.isEmpty { Text(row.organization) }
+                    if field == "Emails", !row.emails.isEmpty { Text(row.emails.joined(separator: ", ")) }
+                    if field == "Phones", !row.phones.isEmpty { Text(row.phones.joined(separator: ", ")) }
+                }
+            }
+        }
+        @AppStorage("contactColumnOrder") private var columnOrder = "Name,Email,Email count"
+        private var columns: [String] {
+            let order = columnOrder.components(separatedBy: ",")
+            return Set(order) == Set(["Name", "Email", "Email count"]) && order.count == 3
+                ? order : ["Name", "Email", "Email count"]
+        }
+        @AppStorage("contactSort") private var sort = ContactOrder.name
+        @AppStorage("contactShowEmail") private var showEmail = true
+        @AppStorage("contactShowCount") private var showCount = true
+
+        private var rows: [SelectedCard] {
+            SelectedCard.sorted(selected, query: query, by: sort)
+        }
+
+        var body: some View {
+            NavigationStack {
+                List {
+                    Text(
+                        "Choose contacts to review. Opening a card may require Contacts access. Saving in the system editor can sync changes to the contact’s account."
+                    )
+                    #if os(macOS)
+                        CardPicker(add: select)
+                        AddressBookPicker(book: $book)
+                        Button("Browse Address Book") {
+                            browse()
+                        }.disabled(book.isEmpty || loading)
+                        .onChange(of: book) { selected = []; query = "" }
+                    #else
+                        Button("Choose Contacts…") { picking = true }
+                            .sheet(isPresented: $picking) {
+                                CardPicker { contacts in
+                                    picking = false
+                                    select(contacts)
+                                }
+                            }
+                    #endif
+                    if loading { ProgressView("Opening contact…") }
+                    if !selected.isEmpty {
+                        TextField("Search selected contacts", text: $query)
+                        Picker("Sort contacts by", selection: $sort) {
+                            ForEach(ContactOrder.allCases, id: \.self) { Text($0.rawValue) }
+                        }
+                        Toggle("Show first email", isOn: $showEmail)
+                        Toggle("Show email count", isOn: $showCount)
+                        fieldControls
+                        DisclosureGroup("Contact column order") {
+                            ForEach(columns, id: \.self) { field in
+                                Button("Move " + field + " up") {
+                                    var order = columns
+                                    guard let index = order.firstIndex(of: field), index > 0 else { return }
+                                    order.swapAt(index, index - 1)
+                                    columnOrder = order.joined(separator: ",")
+                                }.disabled(field == columns.first)
+                            }
+                        }
+                        if rows.isEmpty { Text("No matching contacts.") }
+                        ForEach(rows) { row in
+                            Button {
+                                pending = row
+                            } label: {
+                                VStack(alignment: .leading) {
+                                    ForEach(columns, id: \.self) { field in
+                                        if field == "Name" { Text(row.displayName).font(.headline) }
+                                        if field == "Email", showEmail, let email = row.emails.first { Text(verbatim: email) }
+                                        if field == "Email count", showCount { Text("Email addresses: \(row.emails.count)") }
+                                    }
+                                }.accessibilityElement(children: .combine)
+                            }
+                            .disabled(loading)
+                            .accessibilityHint("Review or edit this contact in the system editor")
+                            preview(row)
+                        }
+                    }
+                }
+                .navigationTitle("Review or Edit Contact")
+                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
+            }
+            #if os(macOS)
+                .frame(minWidth: 500, minHeight: 450)
+            #endif
+            .alert(
+                "Open this contact for editing?",
+                isPresented: Binding(
+                    get: { pending != nil }, set: { if !$0 { pending = nil } }), presenting: pending
+            ) { card in
+                Button("Open Card") { Task { await open(card) } }
+                Button("Cancel", role: .cancel) {}
+            } message: { card in
+                Text("Only \(card.displayName) will be fetched. No invitation will be sent.")
+            }
+            .sheet(
+                item: $presented,
+                onDismiss: {
+                    // Discard stale previews after the system editor returns.
+                    selected.removeAll()
+                    query = ""
+                }
+            ) { card in
+                NavigationStack {
+                    SystemContactCard(contact: card.contact, store: card.store)
+                        .toolbar {
+                            ToolbarItem(placement: .cancellationAction) {
+                                Button("Close Card") { presented = nil }
+                            }
+                        }
+                }
+                #if os(macOS)
+                    .frame(minWidth: 520, minHeight: 550)
+                #endif
+            }
+            .alert("Contacts", isPresented: Binding(get: { error != nil }, set: { _ in error = nil })) {
+                Button("OK") {}
+            } message: {
+                Text(error ?? "")
+            }
+        }
+
+        #if os(macOS)
+        private func browse() {
+            let chosen = book
+            loading = true
+            Task {
+                defer { loading = false }
+                do {
+                    let cards = try await Task.detached { try MacDirectory.rows(chosen) }.value
+                    guard chosen == book else { return }
+                    selected = cards
+                    query = ""
+                    if cards.isEmpty { error = "No contacts available in this address book." }
+                    MacLog.record(.contacts)
+                } catch {
+                    self.error = "Couldn’t load the address book. Check access and try again."
+                    MacLog.record(.contacts, success: false)
+                }
+            }
+        }
+        #endif
+
+        private func select(_ contacts: [CNContact]) {
+            for contact in contacts where !selected.contains(where: { $0.id == contact.identifier }) {
+                selected.append(SelectedCard(contact))
+            }
+        }
+
+        private func open(_ card: SelectedCard) async {
+            guard !loading else { return }
+            loading = true
+            defer { loading = false }
+            do {
+                presented = try await ContactPresentation.load(card.id)
+            } catch {
+                self.error =
+                    "This card is unavailable. Check Contacts access in Privacy & Security or edit it in Contacts. You can still pick an invitation address."
+            }
+        }
+    }
+
+    private struct ContactPresentation: Identifiable {
+        let contact: CNContact
+        let store: CNContactStore
+        var id: String { contact.identifier }
+
+        static func load(_ id: String) async throws -> Self {
+            let store = CNContactStore()
+            if CNContactStore.authorizationStatus(for: .contacts) == .notDetermined {
+                guard try await store.requestAccess(for: .contacts) else {
+                    throw CocoaError(.fileReadNoPermission)
+                }
+            }
+            let keys = [await MainActor.run { CNContactViewController.descriptorForRequiredKeys() }]
+            return try Self(contact: store.unifiedContact(withIdentifier: id, keysToFetch: keys), store: store)
+        }
+    }
+
+    #if os(macOS)
+        private struct SystemContactCard: NSViewControllerRepresentable {
+            let contact: CNContact
+            let store: CNContactStore
+            func makeNSViewController(context: Context) -> CNContactViewController {
+                let controller = CNContactViewController()
+                controller.contact = contact
+                return controller
+            }
+            func updateNSViewController(_ controller: CNContactViewController, context: Context) {}
+        }
+    #else
+        private struct SystemContactCard: UIViewControllerRepresentable {
+            let contact: CNContact
+            let store: CNContactStore
+            func makeUIViewController(context: Context) -> UINavigationController {
+                let controller = CNContactViewController(for: contact)
+                controller.contactStore = store
+                controller.allowsActions = false
+                controller.allowsEditing = true
+                return UINavigationController(rootViewController: controller)
+            }
+            func updateUIViewController(_ controller: UINavigationController, context: Context) {}
+        }
+    #endif
+#endif
+
+enum ContactOrder: String, CaseIterable {
+    case name = "Name"
+    case email = "Email"
+    case count = "Email count"
+}
+
+extension SelectedCard {
+    var displayName: String {
+        if !name.isEmpty { return name }
+        if !organization.isEmpty { return organization }
+        return emails.first ?? "Unnamed contact"
+    }
+
+    static func sorted(_ cards: [Self], query: String, by order: ContactOrder) -> [Self] {
+        let key = query.searchKey
+        return cards.filter { card in
+            key.isEmpty
+                || ([card.name, card.organization] + card.emails + card.phones)
+                    .contains { $0.searchKey.contains(key) }
+        }.sorted { a, b in
+            if order == .count && a.emails.count != b.emails.count { return a.emails.count < b.emails.count }
+            if order == .email {
+                let comparison = (a.emails.first ?? "").localizedStandardCompare(b.emails.first ?? "")
+                if comparison != .orderedSame { return comparison == .orderedAscending }
+            }
+            return a.displayName.localizedStandardCompare(b.displayName) == .orderedAscending
+        }
+    }
+}
+
+#if os(macOS) && !MEETING_TESTS
+struct BookChoice: Identifiable, Sendable {
+    let id: String
+    let name: String
+}
+
+enum MacDirectory {
+    static func books() async throws -> [BookChoice] {
+        let store = CNContactStore()
+        if CNContactStore.authorizationStatus(for: .contacts) == .notDetermined {
+            guard try await store.requestAccess(for: .contacts) else { throw CocoaError(.fileReadNoPermission) }
+        }
+        return try store.containers(matching: nil).map { BookChoice(id: $0.identifier, name: $0.name) }
+    }
+
+    static func rows(_ id: String) throws -> [SelectedCard] {
+        let keys = [CNContactGivenNameKey, CNContactFamilyNameKey, CNContactOrganizationNameKey,
+                    CNContactEmailAddressesKey, CNContactPhoneNumbersKey] as [CNKeyDescriptor]
+        let request = CNContactFetchRequest(keysToFetch: keys)
+        request.predicate = CNContact.predicateForContactsInContainer(withIdentifier: id)
+        var rows = [SelectedCard]()
+        try CNContactStore().enumerateContacts(with: request) { contact, _ in rows.append(SelectedCard(contact)) }
+        return rows
+    }
+
+    static func backup(_ id: String) throws -> Data {
+        guard !id.isEmpty else { throw CocoaError(.fileReadNoPermission) }
+        let request = CNContactFetchRequest(keysToFetch: [CNContactVCardSerialization.descriptorForRequiredKeys(),
+                                                         CNContactImageDataKey as CNKeyDescriptor])
+        if id != "*" { request.predicate = CNContact.predicateForContactsInContainer(withIdentifier: id) }
+        request.unifyResults = false
+        var cards = [CNContact]()
+        try CNContactStore().enumerateContacts(with: request) { contact, _ in cards.append(contact) }
+        guard !cards.isEmpty else { throw CocoaError(.fileReadNoSuchFile) }
+        let data = try CNContactVCardSerialization.data(with: cards)
+        let restored = try CNContactVCardSerialization.contacts(with: data)
+        guard restored.count == cards.count,
+              zip(cards, restored).allSatisfy({ $0.imageData == nil || $1.imageData != nil })
+        else { throw CocoaError(.fileWriteUnknown) }
+        return data
+    }
+}
+
+struct AddressBookPicker: View {
+    @Binding var book: String
+    var allowAll = false
+    @State private var choices = [BookChoice]()
+    @State private var status = ""
+    var body: some View {
+        Button("Load Address Books…") {
+            Task {
+                do {
+                    choices = try await MacDirectory.books()
+                    book = ""
+                    status = choices.isEmpty ? "No address books available." : ""
+                } catch { status = "Check Contacts access in Privacy & Security." }
+            }
+        }
+        if !status.isEmpty { Text(status) }
+        if !choices.isEmpty {
+            Picker("Address book", selection: $book) {
+                Text("Choose an address book").tag("")
+                if allowAll { Text("All accessible address books").tag("*") }
+                ForEach(choices) { Text($0.name).tag($0.id) }
+            }
+        }
+    }
+}
+#endif

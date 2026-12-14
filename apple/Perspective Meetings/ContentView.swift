@@ -8,10 +8,49 @@ struct ContentView: View {
     @Query(sort: \Folder.name) private var allFolders: [Folder]
     private var folders: [Folder] { allFolders.filter { !$0.isSystemFolder && $0.folderID != nil } }
     private var active: [Item] { items.filter { !$0.inTrash } }
+    @State private var settings = false
+    @State private var exportContacts = false
+    @State private var reviewContact = false
+    @State private var reminderPage: ReminderPage?
+    @State private var calendar: EventListing?
+    @State private var transferRequest: TransferRequest?
+    @State private var exportingEvent: Item?
+    @State private var scheduled: Item?
+    @State private var tools: Item?
+    @State private var rename: Entry?
+    @State private var newName = ""
+#if os(macOS)
+    @Environment(\.openWindow) private var openWindow
+    @FocusState private var searchFocused: Bool
+    @FocusState private var keyboardRow: UUID?
+    @State private var showPalette = false
+    @State private var contextHelp: String?
+    @State private var notificationPrompt = false
+    @State private var showUpdates = false
+    @State private var copyURL: URL?
+    @AppStorage("skipCopyPrompt") private var skipCopy = false
+    @AppStorage("showMenuBar") private var menuVisible = true
+    @AppStorage("minimizeToMenu") private var minimizeToMenu = false
+    @State private var showSupport = false
+    @State private var website: MeetingCommand?
+    @State private var pendingCommand: MeetingCommand?
+    @Environment(\.openSettings) private var openSettings
+    @AppStorage("settingsPage") private var settingsPage = SettingsPage.meetings
+#endif
     @State private var showRecovery = false
     @State private var olderMeetings: [OlderMeeting] = []
     @State private var showTrash = false
-    @State private var showAll = false
+    @SceneStorage("all") private var showAll = false
+    @SceneStorage("favorites") private var favorites = false
+    @SceneStorage("folder") private var storedFolder = ""
+    @SceneStorage("meeting") private var storedMeeting = ""
+    @State private var query = ""
+    @AccessibilityFocusState private var focus: UUID?
+    @AppStorage("showProvider") private var showProvider = true
+    @AppStorage("counts") private var counts = true
+    @AppStorage("alphabetical") private var alphabetical = false
+    private var searching: Bool { !query.searchKey.isEmpty }
+    private var details: PersonalDetails { .shared }
     @State private var preferredColumn: NavigationSplitViewColumn = .sidebar
     @State private var currentID: UUID?
     @State private var selection: Item?
@@ -24,13 +63,34 @@ struct ContentView: View {
     private var visibleItems: [Item] {
         let tree = tree
         let parent = current?.folderID
-        if showAll { return Array(active.reversed()) }
-        return active.reversed().filter { tree.ancestors($0.folderID).first?.folderID == parent }
+        let key = query.searchKey
+        let matches = active.reversed().filter { item in
+            if !key.isEmpty {
+                let path = tree.path(item.folderID)
+                return "\(path) / \(item.title)".searchKey.contains(key) || item.service.searchKey.contains(key)
+            }
+            if favorites { return details.record(item).favorite }
+            return showAll || tree.ancestors(item.folderID).first?.folderID == parent
+        }
+        return alphabetical ? matches.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending } : matches
     }
+
+    private var folderCounts: [UUID:Int] {
+        var result = [UUID:Int]()
+        let tree = tree
+        for item in active {
+            for folder in tree.ancestors(item.folderID) {
+                if let id = folder.folderID { result[id, default: 0] += 1 }
+            }
+        }
+        return result
+    }
+
     private var children: [Folder] {
         let tree = tree
         let parent = current?.folderID
-        if showAll { return [] }
+        if searching { return folders.filter { tree.path($0.folderID).searchKey.contains(query.searchKey) } }
+        if showAll || favorites { return [] }
         return folders.filter { tree.ancestors($0.folderID).dropFirst().first?.folderID == parent }
     }
 
@@ -43,21 +103,52 @@ struct ContentView: View {
     var body: some View {
         NavigationSplitView(preferredCompactColumn: $preferredColumn) {
             sidebar
-                .navigationTitle(showAll ? "All Meetings" : (current?.title ?? "Meetings"))
+                .safeAreaInset(edge: .bottom) { DueReminderButton { reminderPage = .due } }
+#if os(macOS)
+                .safeAreaInset(edge: .top) {
+                    TextField("Search meetings, providers and folders", text: $query)
+                        .focused($searchFocused)
+                        .onExitCommand { query = ""; searchFocused = false }
+                        .padding(8)
+                }
+#else
+                .searchable(text: $query, prompt: "Meetings, providers and folders")
+#endif
+                .navigationTitle(favorites ? "Favorites" : showAll ? "All Meetings" : (current?.title ?? "Meetings"))
 #if os(macOS)
                 .navigationSplitViewColumnWidth(min: 230, ideal: 300)
 #endif
                 .toolbar {
-                    ToolbarItem { TransferMenu() }
+                    ToolbarItem {
+                        Button("Calendar", systemImage: "calendar") { calendar = .calendar }
+#if !os(macOS)
+                            .keyboardShortcut("k")
+#endif
+                    }
+#if os(macOS)
+                    ToolbarItem { SettingsLink { Label("Settings", systemImage: "gear") } }
+#else
+                    ToolbarItem {
+                        Button("Review or Edit Contact", systemImage: "person.crop.circle") { reviewContact = true }
+                            .keyboardShortcut("c", modifiers: [.command, .option])
+                    }
+                    ToolbarItem { Button("Settings", systemImage: "gear") { settings = true }.keyboardShortcut(",") }
+#endif
                     ToolbarItem {
                         Button { editor = .folder(nil) } label: {
                             Label("New Folder", systemImage: "folder.badge.plus")
-                        }.keyboardShortcut("n", modifiers: [.command, .shift])
+                        }
+#if !os(macOS)
+                        .keyboardShortcut("n", modifiers: [.command, .shift])
+#endif
                     }
                     ToolbarItem {
                         Button { editor = .meeting(nil) } label: {
                             Label("Add Meeting", systemImage: "plus")
-                        }.keyboardShortcut("n")
+                        }
+#if !os(macOS)
+                        .keyboardShortcut("n")
+#endif
                     }
                 }
         } detail: {
@@ -70,6 +161,88 @@ struct ContentView: View {
                     description: Text("Choose a saved meeting or use Add Meeting to save a link."))
             }
         }
+#if os(macOS)
+        .background(LibraryWindowAnchor().frame(width: 0, height: 0))
+        .focusedSceneValue(\.libraryCommands, commands)
+        .alert("Context Help", isPresented: Binding(get: { contextHelp != nil }, set: { _ in contextHelp = nil })) {
+            Button("Keyboard Shortcuts") { settingsPage = .help; openSettings() }
+            Button("Close", role: .cancel) {}
+        } message: { Text(contextHelp ?? "") }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didMiniaturizeNotification)) { notice in
+            guard menuVisible, minimizeToMenu, let window = notice.object as? NSWindow,
+                  LibraryWindowAnchor.windows.contains(window), window.isMiniaturized else { return }
+            window.deminiaturize(nil)
+            window.orderOut(nil)
+        }
+        .onChange(of: menuVisible && minimizeToMenu) {
+            if !menuVisible || !minimizeToMenu {
+                for window in LibraryWindowAnchor.windows.allObjects where !window.isVisible && !window.isMiniaturized {
+                    window.orderFront(nil)
+                }
+            }
+        }
+        .alert("Request a test notification?", isPresented: $notificationPrompt) {
+            Button("Test") { deliverTest() }
+            Button("Cancel", role: .cancel) {}
+        }
+        .sheet(isPresented: $showUpdates) { UpdateReview() }
+        .alert("Copy meeting link?", isPresented: Binding(get: { copyURL != nil }, set: { _ in copyURL = nil }),
+               presenting: copyURL) { url in
+            Button("Copy") { copyMeetingURL(url) }
+            Button("Copy and Don’t Ask Again") { skipCopy = true; copyMeetingURL(url) }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in Text("Links can contain passcodes. Other apps may read the clipboard.") }
+        .sheet(isPresented: $showSupport) { SupportForm() }
+        .alert("Open GitHub?", isPresented: Binding(get: { website != nil }, set: { _ in website = nil }),
+               presenting: website) { command in
+            Button("Open in Browser") { openProject(command) }
+            Button("Cancel", role: .cancel) {}
+        } message: { command in
+            Text(command == .report ? "GitHub issues are public. Remove private links, notes and contact details before you submit." : "View project releases in your browser. Use TestFlight or the App Store to update this app.")
+        }
+        .sheet(isPresented: $showPalette, onDismiss: {
+            if let pendingCommand {
+                self.pendingCommand = nil
+                commands.action(pendingCommand)?.run()
+            }
+        }) {
+            CommandPalette(commands: commands) { command in
+                pendingCommand = command
+                showPalette = false
+            }
+        }
+#else
+        .sheet(isPresented: $settings) { Preferences() }
+#endif
+        .background { TransferMenu(request: $transferRequest) }
+        .sheet(isPresented: $reviewContact) { ContactReview() }
+        .sheet(isPresented: $exportContacts) { ContactExport() }
+        .sheet(item: $reminderPage) { ReminderList(page: $0) }
+        .sheet(item: $exportingEvent) { MeetingEventExport(item: $0) }
+        .sheet(item: $scheduled) { CalendarView(meeting: $0) }
+        .sheet(item: $tools) { item in
+            NavigationStack {
+                Form {
+                    PersonalControls(item: item)
+                    TransferMenu(selected: item)
+                    if let url = item.url {
+                        ShareLink(item: url, subject: Text("Meeting shared from Perspective Meetings"),
+                            message: Text("Meeting named: \(item.title)")) { Text("Share Meeting") }
+                    }
+                }.formStyle(.grouped)
+                .navigationTitle(item.title)
+                .toolbar { Button("Done") { tools = nil } }
+            }
+#if os(macOS)
+            .frame(minWidth: 440, minHeight: 290)
+#endif
+        }
+        .alert("Rename “\(rename?.name ?? "")”", isPresented: Binding(get: { rename != nil }, set: { _ in rename = nil }), presenting: rename) { entry in
+            TextField("New name", text: $newName)
+            Button("Rename") { renameEntry(entry) }.disabled(newName.trimmed.isEmpty)
+            Button("Cancel", role: .cancel) {}
+        }
+        .sheet(item: $calendar) { CalendarView(initialListing: $0) }
         .sheet(isPresented: $showRecovery) {
             NavigationStack {
                 List {
@@ -140,11 +313,23 @@ struct ContentView: View {
             get: { error != nil }, set: { _ in error = nil })) {
                 Button("OK") {}
             } message: { Text(error ?? "") }
+        .onAppear {
+            if let id = UUID(uuidString: storedFolder), !tree.ancestors(id).isEmpty { currentID = id }
+            if let id = UUID(uuidString: storedMeeting), let item = active.first(where: { $0.meetingID == id }) {
+                selection = item
+            }
+        }
+        .onChange(of: currentID) { storedFolder = currentID?.uuidString ?? "" }
+        .onChange(of: selection) { old, new in
+            storedMeeting = new?.meetingID?.uuidString ?? ""
+            if new == nil { focus = old?.meetingID }
+        }
         .onChange(of: searchSnapshot, initial: true) { MeetingIndex.update() }
         .onChange(of: MeetingNavigation.shared.requestedID, initial: true) { openRequestedMeeting() }
         .onChange(of: phase) {
             if phase == .active {
                 MeetingIndex.update()
+                Reminders.shared.update()
                 openRequestedMeeting()
             }
         }
@@ -156,6 +341,8 @@ struct ContentView: View {
         do {
             let item = try MeetingStore.item(for: id, in: context)
             showAll = false
+            favorites = false
+            query = ""
             currentID = item.folderID
             selection = item
             preferredColumn = .detail
@@ -166,69 +353,84 @@ struct ContentView: View {
 
     private var sidebar: some View {
         List(selection: $selection) {
-            if showAll {
-                Button("Back to Meetings") { showAll = false; selection = nil }
-            } else if current == nil {
+            let totals = counts ? folderCounts : [:]
+            if !searching && (showAll || favorites) {
+                Button("Back to Meetings") { showAll = false; favorites = false; selection = nil }
+            } else if !searching && current == nil {
+#if os(macOS)
+                Button("Transfer Meetings", systemImage: "arrow.left.arrow.right") {
+                    settingsPage = .backup
+                    openSettings()
+                }
+#else
+                TransferMenu()
+#endif
+                Button("Favorites", systemImage: "star") { favorites = true; selection = nil }
                 Button { showAll = true; selection = nil } label: {
                     Label("All Meetings", systemImage: "video")
                 }
             }
-            if let current {
+            if !searching, let current {
                 Button {
                     selection = nil
                     currentID = current.parentID
+                    focus = current.folderID
                 } label: {
                     Label("Back to \(tree.path(current.parentID))", systemImage: "chevron.backward")
                 }
+#if !os(macOS)
                 .keyboardShortcut(.upArrow, modifiers: .command)
+#endif
             }
             ForEach(children) { folder in
                 Button {
                     selection = nil
+                    query = ""
+                    favorites = false
+                    showAll = false
                     currentID = folder.folderID
                 } label: {
-                    Label(folder.title, systemImage: "folder")
+                    VStack(alignment: .leading) {
+                        Label(searching ? tree.path(folder.folderID) : folder.title, systemImage: "folder")
+                        if counts {
+                            let count = folder.folderID.flatMap { totals[$0] } ?? 0
+                            Text(count == 1 ? "1 meeting" : "\(count) meetings").font(.caption)
+                        }
+                    }.accessibilityElement(children: .combine)
                 }
-                .contextMenu {
-                    Button("Edit Folder") { editor = .folder(folder) }
-                    Button("Delete Folder", role: .destructive) { deletion = .folder(folder) }
-                }
-                .accessibilityAction(named: "Edit Folder") { editor = .folder(folder) }
-                .accessibilityAction(named: "Delete Folder") { deletion = .folder(folder) }
+#if os(macOS)
+                .focused($keyboardRow, equals: folder.folderID)
+#endif
+                .accessibilityFocused($focus, equals: folder.folderID)
+                .contextMenu { LibraryButtons(actions: folderActions(folder)) }
+                .accessibilityActions { LibraryButtons(actions: folderActions(folder)) }
             }
             ForEach(visibleItems) { item in
                 NavigationLink(value: item) {
                     VStack(alignment: .leading) {
                         Text(item.title)
-                        Text(showAll ? tree.path(item.folderID) : item.service).font(.caption).foregroundStyle(.secondary)
+                        if details.record(item).favorite { Label("Favorite", systemImage: "star.fill").font(.caption) }
+                        if showAll || searching || favorites { Text(tree.path(item.folderID)).font(.caption) }
+                        if showProvider { Text(item.service).font(.caption).foregroundStyle(.secondary) }
                     }
                 }
-                .contextMenu {
-                    Button("Join Meeting") { join(item) }.disabled(item.url == nil)
-                    if let url = item.url {
-                        Button("Copy Link") {
 #if os(macOS)
-                            NSPasteboard.general.clearContents()
-                            NSPasteboard.general.setString(url.absoluteString, forType: .string)
-#else
-                            UIPasteboard.general.string = url.absoluteString
+                .focused($keyboardRow, equals: item.meetingID)
 #endif
-                        }
-                    }
-                    Button("Edit Meeting") { editor = .meeting(item) }
-                    Button("Delete Meeting", role: .destructive) { deletion = .meeting(item) }
-                }
-                .accessibilityAction(named: "Join Meeting") { join(item) }
-                // SwiftUI exposes both swipe buttons as VoiceOver actions.
+                .accessibilityFocused($focus, equals: item.meetingID)
+                .contextMenu { LibraryButtons(actions: meetingActions(item)) }
+                .accessibilityActions { LibraryButtons(actions: meetingActions(item)) }
+#if !os(macOS)
                 .swipeActions {
                     Button("Delete", role: .destructive) { deletion = .meeting(item) }
                     Button("Edit") { editor = .meeting(item) }
                 }
+#endif
             }
-            if current == nil && !showAll && items.contains(where: { $0.inTrash }) {
+            if !searching && !favorites && current == nil && !showAll && items.contains(where: { $0.inTrash }) {
                 Button { showTrash = true } label: { Label("Trash", systemImage: "trash") }
             }
-            if current == nil && !showAll, let source = OlderMeeting.source {
+            if !searching && !favorites && current == nil && !showAll, let source = OlderMeeting.source {
                 Button("Recover Older Meetings") {
                     do {
                         olderMeetings = try OlderMeeting.read(from: source)
@@ -239,7 +441,7 @@ struct ContentView: View {
                 }
             }
             if children.isEmpty && visibleItems.isEmpty {
-                Text("Use Add Meeting or New Folder to get started.").foregroundStyle(.secondary)
+                Text(searching ? "No matching meetings or folders." : favorites ? "Choose Add to Favorites in meeting details." : "Use Add Meeting or New Folder to get started.").foregroundStyle(.secondary)
             }
         }
     }
@@ -253,20 +455,19 @@ struct ContentView: View {
     }
 
     private func join(_ item: Item) {
-        Task {
-            do { try await item.join() }
-            catch { self.error = error.localizedDescription }
-        }
+        LibraryAction.join(item, failure: { error = $0 })?.run()
     }
 
     private func save(_ entry: Entry, name: String, link: String, parent: UUID?) -> String? {
         if parent != nil && tree.ancestors(parent).isEmpty { return "Choose an available folder." }
+        var savedID: UUID?
         switch entry {
         case .meeting(let existing):
             guard Item.validatedURL(link) != nil else { return "Enter a valid meeting link, including its scheme such as https://." }
             if let existing, !items.contains(existing) { return "This meeting was deleted." }
             let item = existing ?? Item(name: name, link: link)
             if existing == nil { context.insert(item) }
+            savedID = item.meetingID
             item.name = name
             item.link = link
             item.folderID = parent
@@ -280,12 +481,14 @@ struct ContentView: View {
             }
             let folder = existing ?? Folder(name: name)
             if existing == nil { context.insert(folder) }
+            savedID = folder.folderID
             folder.name = name
             folder.parentID = parent
         }
         do {
             try context.save()
             if parent != current?.folderID { selection = nil }
+            focus = savedID
             return nil
         } catch {
             context.rollback()
@@ -314,4 +517,198 @@ struct ContentView: View {
             self.error = error.localizedDescription
         }
     }
+}
+
+private extension ContentView {
+    func startRename(_ entry: Entry) {
+        newName = entry.name
+        rename = entry
+    }
+
+    func renameEntry(_ entry: Entry) {
+        let name = newName.trimmed
+        guard !name.isEmpty else { return }
+        switch entry {
+        case .meeting(let item?) where active.contains(item):
+            item.name = name
+            focus = item.meetingID
+        case .folder(let folder?) where folders.contains(folder):
+            guard !folders.contains(where: {
+                $0 != folder && $0.parentID == folder.parentID && $0.title.searchKey == name.searchKey
+            }) else {
+                error = "A folder with this name already exists here."
+                return
+            }
+            folder.name = name
+            focus = folder.folderID
+        default:
+            error = "This item is no longer available."
+            return
+        }
+        do { try context.save() }
+        catch { context.rollback(); self.error = error.localizedDescription }
+    }
+
+    func folderActions(_ folder: Folder) -> [LibraryAction] {
+        [
+            LibraryAction(.renameFolder) { startRename(.folder(folder)) },
+            LibraryAction(.moveFolder) { editor = .folder(folder) },
+            LibraryAction(.deleteFolder, role: .destructive) { deletion = .folder(folder) }
+        ]
+    }
+
+#if os(macOS)
+    private func deliverTest() {
+        Task {
+            do { try await Reminders.shared.testDelivery() }
+            catch { self.error = "Check notification permissions in system settings." }
+        }
+    }
+
+    private func openProject(_ command: MeetingCommand) {
+        let path = command == .report ? "issues/new" : "releases"
+        if let url = URL(string: "https://github.com/Techopolis/perspective-meetings/" + path) {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    private func copyMeetingURL(_ url: URL) {
+        NSPasteboard.general.clearContents()
+        if !NSPasteboard.general.setString(url.absoluteString, forType: .string) { error = "Couldn’t copy link." }
+    }
+#endif
+
+    func meetingActions(_ item: Item) -> [LibraryAction] {
+        var actions = [LibraryAction(.details) {
+            selection = item
+            preferredColumn = .detail
+        }]
+        if let url = item.url, let join = LibraryAction.join(item, failure: { error = $0 }) {
+            actions.insert(join, at: 0)
+            actions.append(LibraryAction(.exportEvent) { exportingEvent = item })
+            actions.append(LibraryAction(.schedule) { scheduled = item })
+            actions.append(LibraryAction(.copyLink) {
+#if os(macOS)
+                if skipCopy { copyMeetingURL(url) } else { copyURL = url }
+#else
+                UIPasteboard.general.string = url.absoluteString
+#endif
+            })
+        }
+        actions += [
+            LibraryAction(.rename) { startRename(.meeting(item)) },
+            LibraryAction(.edit) { editor = .meeting(item) },
+            LibraryAction(.move) { editor = .meeting(item) },
+            LibraryAction(.favorite, title: details.record(item).favorite ? "Remove from Favorites" : "Add to Favorites") {
+                do { try details.update(item) { $0.favorite.toggle() } }
+                catch { self.error = "Couldn’t update favorites." }
+            },
+            LibraryAction(.more) { tools = item },
+            LibraryAction(.exportSelected) { transferRequest = TransferRequest(.selected(item)) },
+            LibraryAction(.delete, role: .destructive) { deletion = .meeting(item) }
+        ]
+        return actions
+    }
+
+#if os(macOS)
+    var commands: LibraryCommands {
+        var actions = [
+            LibraryAction(.newWindow) { openWindow(id: "meetings") },
+            LibraryAction(.newMeeting) { editor = .meeting(nil) },
+            LibraryAction(.newFolder) { editor = .folder(nil) },
+            LibraryAction(.importJSON) { transferRequest = TransferRequest(.importFile) },
+            LibraryAction(.exportJSON) { transferRequest = TransferRequest(.all) },
+            LibraryAction(.due) { reminderPage = .due },
+            LibraryAction(.manage) { reminderPage = .manage },
+            LibraryAction(.calendar) { calendar = .calendar },
+            LibraryAction(.findEvents) { calendar = .search },
+            LibraryAction(.recurringEvents) { calendar = .series },
+            LibraryAction(.agenda) { calendar = .calendar },
+            LibraryAction(.trash) { showTrash = true },
+            LibraryAction(.favorites) { showLibrary(favoritesOnly: true) },
+            LibraryAction(.all) { showLibrary(favoritesOnly: false) },
+            LibraryAction(.root) { showLibrary(favoritesOnly: false); showAll = false },
+            LibraryAction(.search) { searchFocused = true },
+            LibraryAction(.refresh) {
+                MeetingIndex.update()
+                CalendarStore.shared.refresh()
+                error = "Refreshed the meeting index. The list updates automatically when saved meetings change."
+            },
+            LibraryAction(.status) {
+                error = "\(children.count) folders and \(visibleItems.count) meetings displayed. \(active.count) active meetings in the library."
+            },
+            LibraryAction(.testNotification) {
+                if OptionalPrompt.test.skip { deliverTest() } else { notificationPrompt = true }
+            },
+            LibraryAction(.palette) { showPalette = true },
+            LibraryAction(.reviewContact) { reviewContact = true },
+            LibraryAction(.exportContacts) { exportContacts = true },
+            LibraryAction(.contacts) {
+                guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.AddressBook") else {
+                    error = "Contacts isn’t installed."
+                    return
+                }
+                NSWorkspace.shared.open(url)
+            },
+            LibraryAction(.help) {
+                if searchFocused {
+                    contextHelp = "Search by meeting title, provider or folder path. Escape clears your search. Command-2 focuses matching meetings."
+                } else if let id = keyboardRow ?? focus, children.contains(where: { $0.folderID == id }) {
+                    contextHelp = "Open the folder to browse its meetings. Use row actions to rename, move or delete it. Command-Up Arrow returns to its parent."
+                } else if let selection, visibleItems.contains(selection) {
+                    contextHelp = "Command-D opens details. Command-J joins a valid link. Command-Shift-L schedules an event. Use row actions to move, rename or share this meeting."
+                } else if favorites {
+                    contextHelp = "Favorites shows starred meetings across folders. Removing a favorite keeps the meeting in its folder. Command-3 shows all meetings."
+                } else {
+                    contextHelp = "Command-1 focuses subfolders. Command-2 focuses meetings. Command-E searches. Command-N creates a meeting. Command-K opens Calendar."
+                }
+            },
+            LibraryAction(.support) { showSupport = true },
+            LibraryAction(.updates) { showUpdates = true },
+            LibraryAction(.logs) {
+                MacLog.record(.diagnostics)
+                if !NSWorkspace.shared.open(MacLog.directory) { error = "Couldn’t open diagnostics." }
+            },
+            LibraryAction(.report) { if OptionalPrompt.issue.skip { openProject(.report) } else { website = .report } },
+            LibraryAction(.releases) { if OptionalPrompt.releases.skip { openProject(.releases) } else { website = .releases } }
+        ]
+        for command in MeetingCommand.allCases {
+            if let page = command.page {
+                actions.append(LibraryAction(command) { settingsPage = page; openSettings() })
+            }
+        }
+        if let current {
+            actions += folderActions(current)
+            actions.append(LibraryAction(.up) {
+                query = ""
+                selection = nil
+                currentID = current.parentID
+                focus = current.folderID
+                keyboardRow = current.folderID
+            })
+        }
+        if let id = children.first?.folderID {
+            actions.append(LibraryAction(.folders) { keyboardRow = id; focus = id })
+        }
+        if let first = visibleItems.first {
+            actions.append(LibraryAction(.meetings) {
+                selection = first
+                keyboardRow = first.meetingID
+                focus = first.meetingID
+            })
+        }
+        if let selection, visibleItems.contains(selection) { actions += meetingActions(selection) }
+        let saved = SavedMeetingChoice.list(items, tree: tree,
+            favorite: { PersonalDetails.shared.record($0).favorite }, failure: { error = $0 })
+        return LibraryCommands(actions: actions, saved: saved.filter { $0.join != nil })
+    }
+
+    func showLibrary(favoritesOnly: Bool) {
+        selection = nil
+        query = ""
+        currentID = nil
+        favorites = favoritesOnly
+        showAll = !favoritesOnly
+    }
+#endif
 }

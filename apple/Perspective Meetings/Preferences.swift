@@ -1,0 +1,413 @@
+import SwiftUI
+
+struct Preferences: View {
+    @Environment(\.dismiss) private var dismiss
+    #if os(macOS)
+        @AppStorage("settingsPage") private var page = SettingsPage.meetings
+        private var selection: Binding<SettingsPage?> {
+            Binding(get: { page }, set: { if let value = $0 { page = value } })
+        }
+    #else
+        @State private var selection: SettingsPage?
+    #endif
+    var body: some View {
+        NavigationSplitView {
+            #if os(macOS)
+                List(SettingsPage.allCases, selection: selection) { page in
+                    Label(page.title, systemImage: page.symbol).tag(page)
+                }
+                .navigationSplitViewColumnWidth(min: 185, ideal: 215)
+            #else
+                List(SettingsPage.allCases, selection: $selection) { page in
+                    NavigationLink(value: page) { Label(page.title, systemImage: page.symbol) }
+                }
+                .navigationTitle("Settings")
+                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            #endif
+        } detail: {
+            #if os(macOS)
+                SettingsDetail(page: page).id(page)
+            #else
+                SettingsDetail(page: selection ?? .meetings).id(selection)
+                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            #endif
+        }
+        .navigationSplitViewStyle(.balanced)
+        #if os(macOS)
+            .frame(minWidth: 675, idealWidth: 760, minHeight: 420, idealHeight: 500)
+        #endif
+        .onAppear { CalendarStore.shared.refresh() }
+    }
+}
+
+private struct SettingsDetail: View {
+    let page: SettingsPage
+    #if os(macOS)
+        @AppStorage("meetingPasteMode") private var pasteMode = MeetingPasteMode.manual
+        @AppStorage("automaticReminderWindow") private var autoWindow = false
+        @AppStorage("allReminderEvents") private var allEvents = false
+        @AppStorage("accountReminders") private var accountAlerts = false
+        @State private var macOptions = false
+    #endif
+    @AppStorage("meetingDateFormat") private var dateFormat = MeetingDateFormat.regional
+    @AppStorage("zone") private var zone = ""
+    @AppStorage("destination") private var destination = ""
+    @AppStorage("duration") private var duration = 60
+    @AppStorage("showDue") private var showDue = true
+    @AppStorage("localAlerts") private var localAlerts = true
+    @AppStorage("snoozeMinutes") private var snooze = 5
+    @AppStorage("extraLeads") private var extraLeads = ""
+    @AppStorage("lead") private var lead = -1
+    @AppStorage("showProvider") private var showProvider = true
+    @AppStorage("counts") private var counts = true
+    @AppStorage("alphabetical") private var alphabetical = false
+
+    var body: some View {
+        Form {
+            Section {
+                switch page {
+                case .meetings:
+                    #if os(macOS)
+                        Button("Login, Menu Bar and Confirmations…") { macOptions = true }
+                            .sheet(isPresented: $macOptions) { MacOptions() }
+                        Picker("Clipboard in New Meeting", selection: $pasteMode) {
+                            ForEach(MeetingPasteMode.allCases, id: \.self) { Text($0.rawValue) }
+                        }
+                        Text("Ask and automatic modes read the clipboard when you return to a new meeting. Replacing an existing link always asks first.")
+                    #endif
+                    Toggle("Sort alphabetically", isOn: $alphabetical)
+                    Toggle("Show meeting provider", isOn: $showProvider)
+                    Toggle("Show folder counts including subfolders", isOn: $counts)
+                case .calendar:
+                    Picker("Calendar date format", selection: $dateFormat) {
+                        ForEach(MeetingDateFormat.allCases, id: \.self) { Text($0.rawValue) }
+                    }
+                    Text("Example: \(dateFormat.day(Date(), in: TimeZone(identifier: zone) ?? .current))")
+                    EventListSettings()
+                    CalendarPicker(destination: $destination)
+                    ZonePicker(zone: $zone)
+                    DurationField(minutes: $duration)
+                    Text(
+                        "These defaults apply to new events. Choose Include Device Calendars in Calendar to use an account."
+                    )
+                case .reminders:
+                    #if os(macOS)
+                    Toggle("Open a window when reminders are due", isOn: $autoWindow)
+                        .onChange(of: autoWindow) { Reminders.shared.update() }
+                    Toggle("Apply reminders to all timed events", isOn: $allEvents)
+                        .onChange(of: allEvents) { Reminders.shared.update() }
+                    if allEvents {
+                        Toggle("Include device account calendars in the background", isOn: $accountAlerts)
+                            .onChange(of: accountAlerts) {
+                                Task {
+                                    if accountAlerts { await CalendarStore.shared.connect() }
+                                    Reminders.shared.update()
+                                }
+                            }
+                        Text("All events use the default lead (15 minutes if none) plus extra leads. Account reminders use the next 14 days and may duplicate Calendar alerts.")
+                        if accountAlerts && CalendarStore.shared.status != .fullAccess {
+                            Text("Full Calendar access is required for account reminders.")
+                        }
+                    }
+                    #endif
+                    Toggle("Show due reminders in the meeting list", isOn: $showDue)
+                    TestNotificationButton()
+                    Toggle("On-device notifications", isOn: $localAlerts)
+                        .onChange(of: localAlerts) {
+                            if localAlerts { Reminders.shared.authorize() } else { Reminders.shared.update() }
+                        }
+                    TextField(
+                        "Default snooze in minutes (1–1440)",
+                        value: Binding(
+                            get: { snooze },
+                            set: {
+                                if (1...1440).contains($0) {
+                                    snooze = $0
+                                    Reminders.shared.install()
+                                }
+                            }), format: .number.grouping(.never))
+                    ReminderPicker(lead: $lead)
+                        .onChange(of: lead) { Reminders.shared.update() }
+                        .onChange(of: extraLeads) { Reminders.shared.update() }
+                    ExtraLeads(
+                        values: Binding(
+                            get: { extraLeads.split(separator: ",").compactMap { Int($0) } },
+                            set: { extraLeads = $0.map(String.init).joined(separator: ",") }), primary: lead)
+                    Text(
+                        "These defaults apply to new events. System Calendar alerts remain separate."
+                    )
+                case .backup:
+                    TransferMenu()
+                    CalendarRecovery()
+                    BackupOptions()
+                    Text(
+                        "Keep backups private. Recover adds missing records. Replace overwrites only the selected local data. Meeting transfer excludes Trash."
+                    )
+                case .whatsNew:
+                    Text(
+                        "Search by folder path or provider. Mark favorites and keep private notes on this device. Find events by date range, browse recurring series and export a saved meeting as ICS. Customize event fields in Calendar settings. Recover local Windows backups or export selected contacts under Backup and Recovery."
+                    )
+                case .help:
+                    #if os(macOS)
+                        Text(
+                            "Press Command-Shift-P to find a command. Select a meeting or open a folder to make its actions available. Use Escape to clear search."
+                        )
+                        ForEach(MeetingCommand.allCases) { command in
+                            LabeledContent(command.rawValue, value: command.shortcut)
+                                .accessibilityElement(children: .combine)
+                        }
+                        Text(
+                            "In Calendar, press Command-F to search, Command-N for a new event, Command-T for today, and Command-left bracket or Command-right bracket to move between periods."
+                        )
+                    #else
+                        Text(
+                            "Command–N adds a meeting. Shift–Command–N creates a folder. Command–K opens Calendar. Open details before joining, or use the Join Meeting action on a row."
+                        )
+                    #endif
+                    Text(
+                        "For accessibility reports, include your platform, input method, steps and what you heard. Omit private links and personal information."
+                    )
+                    Link(
+                        "Report an accessibility barrier on GitHub",
+                        destination: URL(string: "https://github.com/Techopolis/perspective-meetings/issues/new")!)
+
+                }
+            } header: {
+                Text(page.title).accessibilityAddTraits(.isHeader)
+            }
+        }
+        .formStyle(.grouped)
+        .navigationTitle(page.title)
+    }
+}
+
+private struct DurationField: View {
+    @Binding var minutes: Int
+    @State private var draft = ""
+    @FocusState private var focused: Bool
+    var body: some View {
+        VStack(alignment: .leading) {
+            TextField("Default duration in minutes", text: $draft)
+                #if os(iOS)
+                    .keyboardType(.numberPad)
+                #endif
+                .focused($focused)
+                .onAppear { draft = String(minutes) }
+                .onChange(of: draft) {
+                    if let value = Int(draft), (1...1440).contains(value) { minutes = value }
+                }
+                .onChange(of: focused) { if !focused { draft = String(minutes) } }
+            if !(1...1440).contains(Int(draft) ?? 0) {
+                Text("Enter 1 to 1440 minutes. The saved duration is \(minutes) minutes.")
+            }
+        }
+    }
+}
+
+private struct CalendarRecovery: View {
+    @State private var exporting = false
+    @State private var importing = false
+    @State private var confirming = false
+    @State private var document: JSONDocument?
+    @State private var preview: CalendarBackup?
+    @State private var message: String?
+    private let store = CalendarStore.shared
+
+    private func exportCalendar() {
+        do {
+            let backup = CalendarBackup(calendarVersion: 1, events: store.local)
+            let data = try JSONEncoder().encode(backup)
+            guard data.count <= MeetingArchive.limit, backup.events.count <= 5000 else {
+                message = "Calendar backups support up to 5,000 events and 10 MB."
+                return
+            }
+            document = JSONDocument(data: data)
+            exporting = true
+        } catch { message = error.localizedDescription }
+    }
+
+    var body: some View {
+        Group {
+            Button("Back Up On-Device Events…") { if OptionalPrompt.calendarBackup.skip { exportCalendar() } else { confirming = true } }
+            Button("Recover On-Device Events…") { importing = true }
+        }
+        .alert("Export all on-device events and private links?", isPresented: $confirming) {
+            Button("Export") { exportCalendar() }
+            Button("Cancel", role: .cancel) {}
+        }
+        .fileExporter(
+            isPresented: $exporting, document: document, contentType: .json, defaultFilename: "On-Device Events"
+        ) {
+            if case .failure = $0 { message = "Couldn’t export events." }
+            document = nil
+        }
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { result in
+            do {
+                let url = try result.get()
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                let file = try FileHandle(forReadingFrom: url)
+                defer { try? file.close() }
+                guard let data = try file.read(upToCount: MeetingArchive.limit + 1),
+                    data.count <= MeetingArchive.limit
+                else {
+                    throw MeetingArchive.Failure.size
+                }
+                let archive = try JSONDecoder().decode(CalendarBackup.self, from: data)
+                let additions = try archive.additions(to: store.local)
+                guard additions.allSatisfy({ $0.link.isEmpty || Item.validatedURL($0.link) != nil }) else {
+                    throw MeetingArchive.Failure.link
+                }
+                if additions.isEmpty {
+                    message = "No missing events."
+                } else {
+                    preview = CalendarBackup(calendarVersion: 1, events: additions)
+                }
+            } catch { message = "Choose a valid on-device events backup up to 10 MB." }
+        }
+        .alert(
+            "Recover events?", isPresented: Binding(get: { preview != nil }, set: { _ in preview = nil }),
+            presenting: preview
+        ) { archive in
+            Button("Recover") {
+                Task {
+                    do {
+                        let added = try await store.recover(archive)
+                        message =
+                            "Recovered \(added) events or series. Skipped \(archive.events.count - added) conflicts."
+                    } catch { message = error.localizedDescription }
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { archive in
+            Text(
+                "Add \(archive.events.count) missing events and their reminders on this device? Conflicts with readable account calendars will be skipped. Only recover files you trust."
+            )
+        }
+        .alert("On-Device Events", isPresented: Binding(get: { message != nil }, set: { _ in message = nil })) {
+            Button("OK") {}
+        } message: {
+            Text(message ?? "")
+        }
+    }
+}
+
+struct EventListSettings: View {
+    @AppStorage("eventOrder") private var order = ""
+    @AppStorage("eventSort") private var sort = EventField.start
+    @AppStorage("eventDescending") private var descending = false
+    @AppStorage("showCalendarSource") private var source = true
+    @AppStorage("showCalendarProvider") private var provider = true
+    @AppStorage("showEventEnd") private var end = true
+    @AppStorage("showEventRecurrence") private var recurrence = true
+
+    private var fields: [EventField] { EventField.ordered(order) }
+
+    var body: some View {
+        Picker("Sort events by", selection: $sort) {
+            ForEach(EventField.allCases) { Text($0.rawValue).tag($0) }
+        }
+        Toggle("Descending order", isOn: $descending)
+        Toggle("Show calendar names in event lists", isOn: $source)
+        Toggle("Show meeting providers in event lists", isOn: $provider)
+        Toggle("Show end times", isOn: $end)
+        Toggle("Show recurrence", isOn: $recurrence)
+        DisclosureGroup("Event field order") {
+            Text("Title and start always appear. Hidden fields keep their position.")
+            ForEach(fields) { field in
+                HStack {
+                    Text(field.rawValue)
+                    Spacer()
+                    Button("Move up", systemImage: "arrow.up") { move(field, -1) }
+                        .accessibilityLabel("Move \(field.rawValue) up").disabled(field == fields.first)
+                    Button("Move down", systemImage: "arrow.down") { move(field, 1) }
+                        .accessibilityLabel("Move \(field.rawValue) down").disabled(field == fields.last)
+                }
+                .labelStyle(.iconOnly).buttonStyle(.borderless)
+                .contextMenu { moves(field) }
+                .accessibilityActions { moves(field) }
+            }
+            Button("Reset Event Field Order") { order = "" }
+        }
+    }
+
+    @ViewBuilder private func moves(_ field: EventField) -> some View {
+        if field != fields.first { Button("Move up") { move(field, -1) } }
+        if field != fields.last { Button("Move down") { move(field, 1) } }
+    }
+
+    private func move(_ field: EventField, _ offset: Int) {
+        order = EventField.move(field, by: offset, in: order)
+    }
+}
+
+#if os(macOS)
+import ServiceManagement
+
+struct MacOptions: View {
+    @Environment(\.dismiss) private var dismiss
+    @AppStorage("showMenuBar") private var menu = true
+    @AppStorage("minimizeToMenu") private var minimize = false
+    @AppStorage("skipCopyPrompt") private var skip = false
+    @State private var launch = false
+    @State private var show = true
+    @State private var hide = false
+    @State private var remember = false
+    @State private var skipped = Set<String>()
+    @State private var message = ""
+    @State private var originalLaunch = false
+
+    var body: some View {
+        VStack {
+            Form {
+                Toggle("Open at login", isOn: $launch)
+                Toggle("Show in the menu bar", isOn: $show)
+                Toggle("Hide minimized meeting windows in the menu bar", isOn: $hide).disabled(!show)
+                Toggle("Skip the warning when copying a meeting link", isOn: $remember)
+                DisclosureGroup("Skip other confirmations") {
+                    ForEach(OptionalPrompt.allCases, id: \.rawValue) { action in
+                        Toggle(action.rawValue, isOn: Binding(
+                            get: { skipped.contains(action.rawValue) },
+                            set: { if $0 { skipped.insert(action.rawValue) } else { skipped.remove(action.rawValue) } }))
+                    }
+                }
+                Button("Restore Confirmation Prompts") { remember = false; skipped.removeAll() }
+                Text("Deletion, replacement and invitations always require confirmation.")
+                if !message.isEmpty {
+                    Text(message)
+                    Button("Open Login Items Settings") { SMAppService.openSystemSettingsLoginItems() }
+                }
+            }.formStyle(.grouped)
+            HStack {
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Apply") {
+                    let service = SMAppService.mainApp
+                    do {
+                        if originalLaunch != launch {
+                            if launch { try service.register() } else { try service.unregister() }
+                            originalLaunch = launch
+                        }
+                        menu = show
+                        minimize = show && hide
+                        skip = remember
+                        UserDefaults.standard.set(skipped.sorted(), forKey: "skippedPrompts")
+                        if launch && service.status == .requiresApproval {
+                            message = "Approve Perspective Meetings in Login Items to finish setup."
+                        } else { dismiss() }
+                    } catch { message = "Couldn’t change login settings. Check the installed app in Login Items." }
+                }.keyboardShortcut(.defaultAction)
+            }
+        }.padding().frame(width: 490, height: 375)
+        .onAppear {
+            let status = SMAppService.mainApp.status
+            launch = status == .enabled || status == .requiresApproval
+            originalLaunch = launch
+            if status == .requiresApproval { message = "Login requires approval in System Settings." }
+            show = menu
+            hide = minimize
+            remember = skip
+            skipped = Set(UserDefaults.standard.stringArray(forKey: "skippedPrompts") ?? [])
+        }
+    }
+}
+#endif

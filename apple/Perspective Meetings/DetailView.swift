@@ -6,18 +6,38 @@ struct DetailView: View {
     let join: () -> Void
     let edit: () -> Void
     let delete: () -> Void
+    @State private var calendar = false
+    @State private var exportingEvent = false
 
     var body: some View {
         ScrollView {
             VStack(spacing: 18) {
                 Image(systemName: "video").font(.largeTitle).accessibilityHidden(true)
+                Text(item.title).font(.title2).accessibilityAddTraits(.isHeader)
                 Text(item.service)
+                if let host = item.url?.host { Text(host).textSelection(.enabled) }
+                PersonalControls(item: item)
+                TransferMenu(selected: item)
+                Group {
+                    Text("Meeting Help").font(.headline).accessibilityAddTraits(.isHeader)
+                    Text("Join opens the saved link. Schedule copies the title and link to a new event. Sharing may include a passcode.")
+                }
                 Label(folder, systemImage: "folder").foregroundStyle(.secondary)
                 Button("Join Meeting", action: join)
                     .buttonStyle(.borderedProminent)
+#if !os(macOS)
                     .keyboardShortcut("j")
+#endif
                     .disabled(item.url == nil)
-                Button("Edit Meeting", action: edit).keyboardShortcut("e")
+                Button("Export Calendar Event (.ics)…") { exportingEvent = true }
+                    .sheet(isPresented: $exportingEvent) { MeetingEventExport(item: item) }
+                Button("Schedule Meeting") { calendar = true }
+                    .disabled(item.url == nil)
+                    .sheet(isPresented: $calendar) { CalendarView(meeting: item) }
+                Button("Edit Meeting", action: edit)
+#if !os(macOS)
+                    .keyboardShortcut("e")
+#endif
                 if let url = item.url {
                     ShareLink(item: url, subject: Text("Meeting shared from Perspective Meetings"),
                               message: Text("Meeting named: \(item.title)")) {
@@ -55,6 +75,14 @@ enum Entry: Identifiable {
     }
 }
 
+#if os(macOS)
+private struct EditorWindowAnchor: NSViewRepresentable {
+    let anchor: NSView
+    func makeNSView(context: Context) -> NSView { anchor }
+    func updateNSView(_ view: NSView, context: Context) {}
+}
+#endif
+
 struct EntryEditor: View {
     @Environment(\.dismiss) private var dismiss
     let entry: Entry
@@ -62,6 +90,34 @@ struct EntryEditor: View {
     let save: (String, String, UUID?) -> String?
     @State private var name: String
     @State private var link = ""
+#if os(macOS)
+    @AppStorage("meetingPasteMode") private var pasteMode = MeetingPasteMode.manual
+    @State private var windowAnchor = NSView()
+    @State private var lastCandidate: String?
+    @State private var suggestion: String?
+    @State private var pasteStatus = "No clipboard suggestion."
+    @State private var showPasteStatus = false
+
+    private func checkPasteboard() {
+        guard windowAnchor.window?.isKeyWindow == true, case .meeting(nil) = entry,
+              pasteMode != .manual, suggestion == nil,
+              !showPasteStatus, error == nil else { return }
+        guard let candidate = NSPasteboard.general.string(forType: .string)?.trimmed,
+              Item.validatedURL(candidate) != nil else {
+            pasteStatus = "No supported link available."
+            return
+        }
+        let decision = pasteMode.decision(candidate: candidate, previous: lastCandidate, current: link)
+        lastCandidate = candidate
+        switch decision {
+        case .ignore: pasteStatus = "No new link to suggest."
+        case .ask: suggestion = candidate
+        case .fill:
+            link = candidate
+            pasteStatus = "Filled the empty meeting link from the clipboard."
+        }
+    }
+#endif
     @State private var destination: UUID?
     @State private var error: String?
 
@@ -89,6 +145,20 @@ struct EntryEditor: View {
                         .textInputAutocapitalization(.never)
 #endif
                         .autocorrectionDisabled()
+                    if link.isEmpty {
+                        PasteButton(payloadType: String.self) { strings in
+                            if let first = strings.first, Item.validatedURL(first) != nil { link = first.trimmed }
+                            else { error = "The pasted text isn’t a supported meeting link." }
+                        }.accessibilityLabel("Paste meeting link")
+                    }
+#if os(macOS)
+                    if case .meeting(nil) = entry, pasteMode != .manual {
+                        Text(pasteStatus).font(.caption)
+                        Button("Read Clipboard Status") { showPasteStatus = true }
+                            .keyboardShortcut(KeyEquivalent("\u{F709}"), modifiers: [])
+                    }
+#endif
+                    Text("Paste a complete link, including https:// or a meeting app scheme. Saving won't open it.").font(.caption)
                 }
                 Picker("Folder", selection: $destination) {
                     Text("Meetings (Top Level)").tag(nil as UUID?)
@@ -124,7 +194,23 @@ struct EntryEditor: View {
             } message: { Text(error ?? "") }
         }
 #if os(macOS)
-        .frame(minWidth: 440, minHeight: 280)
+        .frame(minWidth: 440, minHeight: 320)
+        .background(EditorWindowAnchor(anchor: windowAnchor).frame(width: 0, height: 0))
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            checkPasteboard()
+        }
+        .alert(link.isEmpty ? "Paste the copied link?" : "Replace the current link?",
+               isPresented: Binding(get: { suggestion != nil }, set: { _ in suggestion = nil }),
+               presenting: suggestion) { candidate in
+            Button(link.isEmpty ? "Paste" : "Replace") {
+                link = candidate
+                pasteStatus = "Pasted the copied meeting link."
+            }
+            Button("Cancel", role: .cancel) { pasteStatus = "Kept the link field unchanged." }
+        } message: { _ in Text("The clipboard contains a supported link. Review it before saving.") }
+        .alert("Clipboard Status", isPresented: $showPasteStatus) {
+            Button("OK") {}
+        } message: { Text(pasteStatus) }
 #endif
     }
 

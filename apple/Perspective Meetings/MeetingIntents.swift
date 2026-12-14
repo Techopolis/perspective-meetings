@@ -1,4 +1,7 @@
 import AppIntents
+#if os(macOS)
+import AppKit
+#endif
 import CoreSpotlight
 import SwiftData
 import OSLog
@@ -33,6 +36,9 @@ enum MeetingStore {
         do {
 #if MEETING_TESTS
             return try ModelContainer(for: Item.self, Folder.self, configurations: TestSystem.configuration)
+#elseif PORTABLE_MEETINGS && os(macOS)
+            let config = ModelConfiguration(url: MeetingFiles.directory.appending(path: "Meetings.store"), cloudKitDatabase: .none)
+            return try ModelContainer(for: Item.self, Folder.self, configurations: config)
 #elseif LOCAL_MEETINGS
             let config = ModelConfiguration(groupContainer: .none, cloudKitDatabase: .none)
             return try ModelContainer(for: Item.self, Folder.self, configurations: config)
@@ -201,11 +207,13 @@ enum MeetingIndex {
     private static var pending: Task<Void, Error>?
 
     static func update() {
+        #if !PORTABLE_MEETINGS
         MeetingShortcuts.updateAppShortcutParameters()
         Task {
             do { try await refresh() }
             catch { Logger().error("Meeting search refresh failed: \(error, privacy: .private)") }
         }
+        #endif
     }
 
     // Serialize writes across windows and reindex requests. Refetch after waiting
@@ -291,4 +299,34 @@ struct OlderMeeting: Identifiable {
         do { try context.save() }
         catch { context.rollback(); throw error }
     }
+}
+
+@MainActor enum MeetingFiles {
+    #if PORTABLE_MEETINGS && os(macOS)
+    static let directory: URL = {
+        let panel = NSOpenPanel()
+        panel.title = "Choose Portable Meetings Location"
+        panel.message = "Choose the parent folder of your Perspective Meetings Data folder. A new data folder will be created if needed. Use a private writable location and quit before moving it."
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.allowsMultipleSelection = false
+        while panel.runModal() == .OK, let selected = panel.url {
+            let folder = selected.lastPathComponent == "Perspective Meetings Data" ? selected :
+                selected.appending(path: "Perspective Meetings Data", directoryHint: .isDirectory)
+            do {
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                guard FileManager.default.isWritableFile(atPath: folder.path) else { throw CocoaError(.fileWriteNoPermission) }
+                return folder
+            } catch {
+                let alert = NSAlert()
+                alert.messageText = "Choose a writable folder for the portable library."
+                alert.runModal()
+            }
+        }
+        exit(0)
+    }()
+    #else
+    static let directory = URL.applicationSupportDirectory
+    #endif
 }

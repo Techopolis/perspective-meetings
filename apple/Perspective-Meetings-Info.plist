@@ -2,6 +2,10 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+    <key>NSContactsUsageDescription</key>
+    <string>Browse or back up an address book you select, or review and edit an individual contact. You can still choose invitation addresses without granting access.</string>
+    <key>NSCalendarsFullAccessUsageDescription</key>
+    <string>Browse and search device calendars and save events you choose. On-device meetings also work without access.</string>
     <key>ITSAppUsesNonExemptEncryption</key>
     <false/>
     <key>UIBackgroundModes</key>

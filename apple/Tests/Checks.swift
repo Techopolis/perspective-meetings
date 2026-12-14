@@ -1,10 +1,84 @@
 import SwiftData
+import Contacts
+import EventKit
 import Foundation
 import CoreSpotlight
 import AppIntents
 
 @main struct Checks {
     @MainActor static func main() async throws {
+        if CommandLine.arguments.count == 4 {
+            let directory = URL(fileURLWithPath: CommandLine.arguments[3])
+            let store = try ModelContainer(for: Item.self, Folder.self, configurations:
+                ModelConfiguration(isStoredInMemoryOnly: true, cloudKitDatabase: .none))
+            let context = store.mainContext
+            let zone = TimeZone(identifier: "America/Chicago")!
+            let zip = try Data(contentsOf: directory.appending(path: "combined.zip"))
+            let backup = try WindowsBackup.decode(zip, zone: zone)
+            let singleLibrary = try WindowsBackup.decode(Data(contentsOf: directory.appending(path: "library.sqlite3")), zone: zone)
+            let singleCalendar = try WindowsBackup.decode(Data(contentsOf: directory.appending(path: "calendar.sqlite3")), zone: zone)
+            precondition(backup.trashed.count == 1 && backup.library?.meetings.count == 3)
+            precondition(singleLibrary.trashed == backup.trashed && singleCalendar.calendar?.events == backup.calendar?.events)
+            let restored = try ModelContainer(for: Item.self, Folder.self, configurations:
+                ModelConfiguration(isStoredInMemoryOnly: true, cloudKitDatabase: .none))
+            let imported = try backup.library!.merge(into: restored.mainContext, trashed: backup.trashed)
+            let repeated = try backup.library!.merge(into: restored.mainContext, trashed: backup.trashed)
+            let restoredItems = try ModelContext(restored).fetch(FetchDescriptor<Item>())
+            precondition(imported == 3 && repeated == 0 && restoredItems.filter(\.inTrash).count == 1)
+            let series = backup.calendar!.events.first!
+            precondition(series.frequency == .daily && series.occurrences().count == 3 && series.leads == [15])
+            precondition(series.end.timeIntervalSince(series.start) == 4500)
+            var damaged = zip
+            damaged[zip.count / 2] ^= 1
+            precondition((try? WindowsBackup.decode(damaged, zone: zone)) == nil)
+            precondition((try? WindowsBackup.decode(Data(zip.prefix(18)), zone: zone)) == nil)
+            print("Tagged Windows combined ZIP, standalone SQLite, Trash, recurrence, overnight and corruption passed")
+            let event = try CalendarFile.decode(Data(contentsOf: directory.appending(path: "windows.ics")))
+            precondition(event.title == "Example, review" && event.link == "https://example.invalid/room")
+            precondition(event.end.timeIntervalSince(event.start) == 3600 && event.zone == "UTC")
+            print("Tagged Windows overnight ICS → Apple passed")
+            let archive = try MeetingArchive.decode(Data(contentsOf: directory.appending(path: "windows.json")))
+            let added = try archive.merge(into: context)
+            precondition(added == 2)
+            try MeetingArchive.export(from: context).write(to: directory.appending(path: "apple.json"))
+            let selected = try context.fetch(FetchDescriptor<Item>()).first { $0.folderID != nil }!
+            try MeetingArchive.export(from: context, only: selected).write(to: directory.appending(path: "single.json"))
+            return
+        }
+        let daily = EKRecurrenceRule(recurrenceWith: .daily, interval: 1, end: EKRecurrenceEnd(occurrenceCount: 2))
+        let weekly = EKRecurrenceRule(recurrenceWith: .weekly, interval: 2, end: EKRecurrenceEnd(occurrenceCount: 10))
+        let monthly = EKRecurrenceRule(recurrenceWith: .monthly, interval: 1, end: EKRecurrenceEnd(occurrenceCount: 3))
+        let forever = EKRecurrenceRule(recurrenceWith: .weekly, interval: 1, end: nil)
+        precondition(CalendarEntry.supportsOccurrenceChange([daily]))
+        precondition(CalendarEntry.supportsOccurrenceChange([weekly]))
+        precondition(!CalendarEntry.supportsOccurrenceChange([monthly]))
+        precondition(!CalendarEntry.supportsOccurrenceChange([forever]))
+        precondition(!CalendarEntry.supportsOccurrenceChange([daily, weekly]))
+        print("Synthetic EventKit rules distinguish supported finite series and unsupported patterns")
+        let person = CNMutableContact()
+        person.givenName = "Synthetic"
+        person.organizationName = "Excluded organization"
+        person.phoneNumbers = [CNLabeledValue(label: nil, value: CNPhoneNumber(stringValue: "5550100"))]
+        person.emailAddresses = [CNLabeledValue(label: nil, value: "test@example.invalid" as NSString)]
+        let card = SelectedCard(person)
+        let other = CNMutableContact()
+        other.givenName = "Zoe"
+        let cards = [card, SelectedCard(other)]
+        precondition(SelectedCard.sorted(cards, query: "EXAMPLE.invalid", by: .name).count == 1)
+        precondition(SelectedCard.sorted(cards, query: "", by: .count).first?.displayName == "Zoe")
+        let vcard = try SelectedCard.encode([card], fields: .init())
+        let parsed = try CNContactVCardSerialization.contacts(with: vcard)
+        precondition(parsed.count == 1 && parsed[0].givenName == "Synthetic" && parsed[0].emailAddresses.count == 1)
+        precondition(parsed[0].organizationName.isEmpty && parsed[0].phoneNumbers.isEmpty)
+        print("Synthetic vCard round trip and exclusion of unselected fields passed")
+        let start = Date(timeIntervalSince1970: 1800000000)
+        let copy = AccountSnapshot.copy(title: "Synthetic", link: "file:///private", start: start,
+                                        end: start.addingTimeInterval(3600), zone: .current)!
+        precondition(copy.link.isEmpty && copy.leads.isEmpty && copy.frequency == .once)
+        let snapshot = AccountSnapshot(name: "Sample", events: [copy], skipped: 0)
+        let decoded = try AppleBackup.decode(JSONEncoder().encode(snapshot.backup))
+        precondition(decoded.library == nil && decoded.calendar?.events == [copy])
+        print("Account snapshot excludes unsupported links, reminders and library data")
         try checkTransfer()
         let original = URL(fileURLWithPath: CommandLine.arguments[1])
         let before = try Data(contentsOf: original)
@@ -130,6 +204,12 @@ extension Checks {
         let local = Folder(name: "work")
         context.insert(local)
         try context.save()
+        precondition(Item.validatedURL("https://example.org:65536/demo") == nil)
+        precondition(Item.validatedURL("https://example.org/a\nb") == nil)
+        for (host, service) in [("zoom.us.example.org", "Meeting"), ("us02.zoom.us", "Zoom Meeting"),
+                                ("teams.live.com", "Microsoft Teams"), ("demo.webex.com", "Webex")] {
+            precondition(Item(name: "Example", link: "https://" + host).service == service)
+        }
         let example = try String(contentsOfFile: "../docs/meetings-v1.json", encoding: .utf8)
         for (original, replacement) in [
             ("\"version\": 1", "\"version\": 2"),
@@ -160,6 +240,36 @@ extension Checks {
         precondition(output.meetings.first?.link == archive.meetings.first?.link)
         precondition(output.meetings.first?.id == archive.meetings.first?.id)
         precondition(TestSystem.opened.isEmpty)
+        let snapshot = try AppleBackup.snapshot(context: context, library: true, events: [], range: nil)
+        let copy = try AppleBackup.decode(JSONEncoder().encode(snapshot))
+        let target = try ModelContainer(for: Item.self, Folder.self, configurations:
+            ModelConfiguration(isStoredInMemoryOnly: true, cloudKitDatabase: .none))
+        let restoredCount = try copy.library!.merge(into: target.mainContext, trashed: copy.trashed)
+        let restored = try target.mainContext.fetch(FetchDescriptor<Item>())
+        precondition(restoredCount == 2 && restored.filter(\.inTrash).count == 1)
+        let second = try copy.library!.merge(into: target.mainContext, trashed: copy.trashed)
+        precondition(second == 0 && copy.trashed == [root.meetingID!])
+        let cardBytes = Data("BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Example\r\nEND:VCARD\r\n".utf8)
+        let payload = try CombinedExport(combinedVersion: 1,
+            local: .init(JSONEncoder().encode(copy)), contacts: .init(cardBytes), account: .init(Data("[]".utf8))).encoded()
+        let unpacked = try AppleBackup.readMacBackup(payload)
+        let single = try AppleBackup.readMacBackup(JSONEncoder().encode(copy.calendar!))
+        precondition(single.calendar?.events == [] && single.library == nil)
+        precondition(unpacked.cards == cardBytes && unpacked.trashed == copy.trashed && unpacked.accountData == Data("[]".utf8))
+        var damaged = try JSONSerialization.jsonObject(with: payload) as! [String: Any]
+        var part = damaged["contacts"] as! [String: Any]
+        part["bytes"] = Data("changed".utf8).base64EncodedString()
+        damaged["contacts"] = part
+        let bad = try JSONSerialization.data(withJSONObject: damaged)
+        precondition((try? CombinedExport.unpack(bad)) == nil)
+        let stale = Item(name: "Replace me", link: "https://example.invalid/old")
+        target.mainContext.insert(stale)
+        try target.mainContext.save()
+        try copy.library!.replaceLocal(in: target, trashed: copy.trashed)
+        let after = try ModelContext(target).fetch(FetchDescriptor<Item>())
+        precondition(after.count == 2 && after.filter(\.inTrash).count == 1 && !after.contains { $0.title == "Replace me" })
+        print("Combined account and local data, checksum failure and local replacement passed")
+        print("Selective backup preserves Trash and skips existing IDs")
         print("JSON validation, folder merge, repeat import, Trash and link round trip passed")
     }
 }
