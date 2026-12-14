@@ -48,6 +48,39 @@ enum CalendarFile {
         return Data((lines + ["END:VEVENT", "END:VCALENDAR", ""]).map(fold).joined(separator: "\r\n").utf8)
     }
 
+    /// A standard email invitation (iTIP request) that recipients can accept or decline.
+    /// Replies go to the organizer by email; the saved event is not updated.
+    static func invitation(_ event: Schedule, organizer: String, attendees: [String]) -> Data {
+        let format = formatter()
+        func text(_ value: String) -> String {
+            value.replacingOccurrences(of: "\\", with: "\\\\")
+                .replacingOccurrences(of: ",", with: "\\,").replacingOccurrences(of: ";", with: "\\;")
+                .components(separatedBy: .newlines).joined(separator: "\\n")
+        }
+        func name(_ value: String) -> String {
+            value.filter { $0 != "\"" && !$0.isNewline }
+        }
+        let host = InvitationAddress(organizer)
+        var lines = [
+            "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Techopolis//Perspective Meetings//EN", "METHOD:REQUEST",
+            "BEGIN:VEVENT", "UID:\(event.id)-\(Int(event.start.timeIntervalSince1970))@perspective",
+            "SEQUENCE:0", "STATUS:CONFIRMED", "DTSTAMP:" + format.string(from: Date()),
+            "DTSTART:" + format.string(from: event.start), "DTEND:" + format.string(from: event.end),
+            "SUMMARY:" + text(event.title),
+            "ORGANIZER" + (host.name.isEmpty ? "" : ";CN=\"\(name(host.name))\"") + ":mailto:" + host.email,
+        ]
+        for attendee in attendees.map(InvitationAddress.init) where attendee.email.caseInsensitiveCompare(host.email) != .orderedSame {
+            lines.append("ATTENDEE" + (attendee.name.isEmpty ? "" : ";CN=\"\(name(attendee.name))\"")
+                + ";ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:" + attendee.email)
+        }
+        if !event.link.isEmpty && event.link.rangeOfCharacter(from: .newlines) == nil {
+            lines.append("URL:" + event.link)
+            lines.append("LOCATION:" + text(event.link))
+            lines.append("DESCRIPTION:" + text("Join: " + event.link))
+        }
+        return Data((lines + ["END:VEVENT", "END:VCALENDAR", ""]).map(fold).joined(separator: "\r\n").utf8)
+    }
+
     static func decode(_ data: Data) throws -> Schedule {
         guard data.count <= 1_000_000, let text = String(data: data, encoding: .utf8) else {
             throw Failure.unsupported
@@ -154,5 +187,26 @@ enum CalendarFile {
         }
         guard event.valid else { throw Failure.unsupported }
         return event
+    }
+}
+
+/// An address typed as "name@example.com" or "Name <name@example.com>".
+struct InvitationAddress: Equatable {
+    let name: String
+    let email: String
+    init(_ value: String) {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let open = trimmed.lastIndex(of: "<"), trimmed.hasSuffix(">") {
+            name = trimmed[..<open].trimmingCharacters(in: .whitespaces)
+            email = String(trimmed[trimmed.index(after: open)..<trimmed.index(before: trimmed.endIndex)])
+        } else {
+            name = ""
+            email = trimmed
+        }
+    }
+    static func valid(_ value: String) -> Bool {
+        let pieces = value.split(separator: "@", omittingEmptySubsequences: false)
+        return pieces.count == 2 && pieces.allSatisfy { !$0.isEmpty }
+            && !value.contains { $0.isWhitespace || ",;<>\"".contains($0) }
     }
 }

@@ -1,6 +1,9 @@
 import EventKit
 import SwiftUI
 import UniformTypeIdentifiers
+#if os(iOS) || os(visionOS)
+import MessageUI
+#endif
 
 struct CalendarView: View {
     @AppStorage("meetingDateFormat") private var dateFormat = MeetingDateFormat.regional
@@ -444,6 +447,15 @@ struct EventEditor: View {
 
     private var original: Schedule { series.draft(for: row.value, scope: scope) }
     @State private var recipients: [String] = []
+    @State private var invite = false
+    @State private var confirmingInvite = false
+    @AppStorage("invitationReplyAddress") private var replyAddress = ""
+    #if os(macOS)
+    @State private var composer = InvitationComposer()
+    #else
+    @State private var inviteMail: Schedule?
+    #endif
+    private var sendsInvitations: Bool { creating && invite && !recipients.isEmpty }
     private var changed: Bool { value != original || destination != initialDestination || !recipients.isEmpty }
     private var recurring: Bool { !creating && row.event == nil && row.value.frequency != .once }
 
@@ -476,8 +488,8 @@ struct EventEditor: View {
                         "Use Calendar to change this event. Shared invitations, series, all-day events and complex alerts are read-only here."
                     )
                 }
-                if creating && !destination.isEmpty {
-                    EventRecipientNotes(recipients: $recipients)
+                if creating {
+                    EventRecipientNotes(recipients: $recipients, invite: $invite, accountCalendar: !destination.isEmpty)
                 }
                 if let account = row.event {
                     if let location = account.location, !location.isEmpty {
@@ -515,7 +527,11 @@ struct EventEditor: View {
                 if creating || row.editable {
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Save") {
-                            if creating && !destination.isEmpty && recipients.isEmpty && OptionalPrompt.createEvent.skip {
+                            if sendsInvitations {
+                                // Invitations always need their own confirmation, like Windows.
+                                if InvitationAddress.valid(replyAddress.trimmed) { confirmingInvite = true }
+                                else { error = "Enter your email address for replies before sending invitations." }
+                            } else if creating && !destination.isEmpty && recipients.isEmpty && OptionalPrompt.createEvent.skip {
                                 save()
                             } else if row.event != nil || !destination.isEmpty {
                                 confirmingAccountChange = true
@@ -542,6 +558,20 @@ struct EventEditor: View {
             Text("The title, dates and meeting link may sync with other people who can access the calendar." +
                  (recipients.isEmpty ? "" : " Save these addresses in shared notes without inviting them: " + recipients.joined(separator: ", ")))
         }
+        .alert("Send invitations to \(recipients.count) \(recipients.count == 1 ? "person" : "people")?", isPresented: $confirmingInvite) {
+            Button("Save and Prepare Invitations") { save(inviting: true) }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Invitees: \(recipients.joined(separator: ", ")). They will see the title, times, meeting link and each other’s addresses. Replies go to \(replyAddress.trimmed). Mail opens a draft for you to review and send." + (destination.isEmpty ? "" : " The event is also saved to the account calendar."))
+        }
+        #if !os(macOS)
+        .sheet(item: $inviteMail, onDismiss: { dismiss() }) { event in
+            MailInvitation(event: event, addresses: recipients, organizer: replyAddress.trimmed) { failure in
+                inviteMail = nil
+                if failure { CalendarStore.shared.notice = "Mail couldn’t send the invitation. The event was saved." }
+            }
+        }
+        #endif
         .alert("Discard unsaved event changes?", isPresented: $discard) {
             Button("Discard", role: .destructive) { dismiss() }
             Button("Keep Editing", role: .cancel) {}
@@ -575,15 +605,28 @@ struct EventEditor: View {
         }
     }
 
-    private func save() {
+    private func save(inviting: Bool = false) {
         do {
             value.title = value.title.trimmed
             if value.zone.isEmpty { value.zone = TimeZone.current.identifier }
             value.link = value.link.trimmed
             try store.save(
-                value, original: creating ? nil : row, destination: destination, scope: scope, recipientNotes: recipients)
+                value, original: creating ? nil : row, destination: destination, scope: scope,
+                recipientNotes: inviting ? [] : recipients)
             saved(value.start)
+            guard inviting else { return dismiss() }
+            #if os(macOS)
+            do { try composer.prepare(value, addresses: recipients, organizer: replyAddress.trimmed) }
+            catch { CalendarStore.shared.notice = "The event was saved, but Mail couldn’t open. Open the event and save its details as text." }
             dismiss()
+            #else
+            if MFMailComposeViewController.canSendMail() {
+                inviteMail = value
+            } else {
+                CalendarStore.shared.notice = "The event was saved. Set up Apple Mail to send invitations, or open the event and save its details as text."
+                dismiss()
+            }
+            #endif
         } catch { self.error = error.localizedDescription }
     }
 

@@ -101,19 +101,30 @@ import SwiftUI
         }
     }
 
-    private struct MailInvitation: UIViewControllerRepresentable {
+    struct MailInvitation: UIViewControllerRepresentable {
         let event: Schedule
         let addresses: [String]
+        var organizer: String? = nil
         let finish: (Bool) -> Void
         func makeCoordinator() -> Coordinator { Coordinator(finish) }
         func makeUIViewController(context: Context) -> MFMailComposeViewController {
             let mail = MFMailComposeViewController()
             mail.mailComposeDelegate = context.coordinator
-            mail.setBccRecipients(addresses)
-            mail.setSubject(event.title)
-            mail.setMessageBody(
-                "\(event.start.formatted()) – \(event.end.formatted())\n\(event.link)", isHTML: false)
-            mail.addAttachmentData(CalendarFile.encode(event), mimeType: "text/calendar", fileName: "Event.ics")
+            let body = "\(event.start.formatted()) – \(event.end.formatted())\n\(event.link)"
+            if let organizer {
+                // A standard invitation: recipients see the other invitees and can accept or decline.
+                mail.setToRecipients(addresses.map { InvitationAddress($0).email })
+                mail.setSubject("Invitation: " + event.title)
+                mail.setMessageBody("You're invited.\n\n" + body, isHTML: false)
+                mail.addAttachmentData(
+                    CalendarFile.invitation(event, organizer: organizer, attendees: addresses),
+                    mimeType: "text/calendar; method=REQUEST", fileName: "invite.ics")
+            } else {
+                mail.setBccRecipients(addresses)
+                mail.setSubject(event.title)
+                mail.setMessageBody(body, isHTML: false)
+                mail.addAttachmentData(CalendarFile.encode(event), mimeType: "text/calendar", fileName: "Event.ics")
+            }
             return mail
         }
         func updateUIViewController(_ controller: MFMailComposeViewController, context: Context) {}
@@ -160,9 +171,7 @@ private struct ManualRecipient: View {
 
     private var valid: Bool {
         let value = input.trimmed
-        let pieces = value.split(separator: "@", omittingEmptySubsequences: false)
-        return pieces.count == 2 && pieces.allSatisfy { !$0.isEmpty }
-            && !value.contains { $0.isWhitespace || ",;<>".contains($0) }
+        return InvitationAddress.valid(value)
             && !addresses.contains { $0.caseInsensitiveCompare(value) == .orderedSame || $0.lowercased().hasSuffix("<" + value.lowercased() + ">") }
     }
 
@@ -279,26 +288,31 @@ private struct ManualRecipient: View {
         }
     }
 
-    @MainActor private final class InvitationComposer: NSObject, NSSharingServiceDelegate {
+    @MainActor final class InvitationComposer: NSObject, NSSharingServiceDelegate {
         private var attachment: URL?
         private var service: NSSharingService?
 
-        func prepare(_ event: Schedule, addresses: [String]) throws {
+        func prepare(_ event: Schedule, addresses: [String], organizer: String? = nil) throws {
             guard service == nil, let mail = NSSharingService(named: .composeEmail) else {
                 throw MeetingError.unavailable
             }
-            let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + ".ics")
-            try CalendarFile.encode(event).write(to: url, options: .withoutOverwriting)
+            let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let url = folder.appending(path: organizer == nil ? "Event.ics" : "invite.ics")
+            let data = organizer.map { CalendarFile.invitation(event, organizer: $0, attendees: addresses) }
+                ?? CalendarFile.encode(event)
+            try data.write(to: url, options: .withoutOverwriting)
             attachment = url
-            let items: [Any] = ["\(event.start.formatted()) – \(event.end.formatted())\n\(event.link)", url]
+            let body = "\(event.start.formatted()) – \(event.end.formatted())\n\(event.link)"
+            let items: [Any] = [organizer == nil ? body : "You're invited.\n\n" + body, url]
             guard mail.canPerform(withItems: items) else {
                 cleanup()
                 throw MeetingError.unavailable
             }
             service = mail
             mail.delegate = self
-            mail.recipients = addresses
-            mail.subject = event.title
+            mail.recipients = addresses.map { InvitationAddress($0).email }
+            mail.subject = organizer == nil ? event.title : "Invitation: " + event.title
             mail.perform(withItems: items)
         }
         func sharingService(_ sharingService: NSSharingService, didShareItems items: [Any]) { cleanup() }
@@ -306,7 +320,7 @@ private struct ManualRecipient: View {
             cleanup()
         }
         private func cleanup() {
-            if let attachment { try? FileManager.default.removeItem(at: attachment) }
+            if let attachment { try? FileManager.default.removeItem(at: attachment.deletingLastPathComponent()) }
             attachment = nil
             service = nil
         }
@@ -315,6 +329,9 @@ private struct ManualRecipient: View {
 
 struct EventRecipientNotes: View {
     @Binding var recipients: [String]
+    @Binding var invite: Bool
+    var accountCalendar = true
+    @AppStorage("invitationReplyAddress") private var replyAddress = ""
     #if !os(macOS)
     @State private var picking = false
     #endif
@@ -325,8 +342,24 @@ struct EventRecipientNotes: View {
     }
 
     var body: some View {
-        Section("People in event notes") {
-            Text("Names and addresses will be visible to people with calendar access. No invitation will be sent.")
+        Section("Invite People") {
+            Toggle("Send invitations by email", isOn: $invite)
+            if invite {
+                TextField("Your email address for replies", text: $replyAddress)
+                    #if os(iOS)
+                    .keyboardType(.emailAddress)
+                    .textInputAutocapitalization(.never)
+                    #endif
+                    .autocorrectionDisabled()
+                if !replyAddress.isEmpty && !InvitationAddress.valid(replyAddress.trimmed) {
+                    Text("Enter a complete email address, such as name@example.com.")
+                }
+                Text("After saving, Mail opens a draft with a standard invitation. Recipients can accept or decline, and replies come to your email. Invitees can see each other. Review the draft and choose Send. The meeting link and times are shared.")
+            } else if accountCalendar {
+                Text("Names and addresses are saved in the event notes, visible to people with calendar access. No invitation is sent.")
+            } else {
+                Text("Turn on Send invitations by email to invite these people. On This Device events don't store participants.")
+            }
             #if os(macOS)
             MacEmailPicker { email, name in add(email, name: name) }
             #else

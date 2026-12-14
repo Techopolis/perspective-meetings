@@ -211,3 +211,32 @@ func daylightSaving(month: Int, day: Int, hours: Int) throws {
     #expect(EventField.ordered(moved).first == .title)
     #expect(EventField.move(.title, by: -1, in: moved) == moved)
 }
+
+@Test func emailInvitationIsAStandardRequest() throws {
+    let start = Date(timeIntervalSince1970: 1_800_000_000)
+    let event = Schedule(title: "Team; sync, weekly", link: "https://zoom.us/j/123?pwd=abc", start: start,
+                         end: start.addingTimeInterval(3600), zone: "America/Chicago")
+    let data = CalendarFile.invitation(event, organizer: "Host Person <host@example.com>",
+                                       attendees: ["Ann Lee <ann@example.com>", "bob@example.com", "HOST@example.com"])
+    let text = String(decoding: data, as: UTF8.self).replacingOccurrences(of: "\r\n ", with: "")
+    let lines = text.components(separatedBy: "\r\n")
+    #expect(lines.contains("METHOD:REQUEST"))
+    #expect(lines.contains("ORGANIZER;CN=\"Host Person\":mailto:host@example.com"))
+    #expect(lines.contains("ATTENDEE;CN=\"Ann Lee\";ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:ann@example.com"))
+    #expect(lines.contains("ATTENDEE;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:bob@example.com"))
+    #expect(lines.filter { $0.hasPrefix("ATTENDEE") }.count == 2)
+    #expect(lines.contains("SUMMARY:Team\\; sync\\, weekly"))
+    #expect(lines.contains("DTSTART:20270115T080000Z"))
+    #expect(lines.contains("URL:https://zoom.us/j/123?pwd=abc"))
+    #expect(String(decoding: data, as: UTF8.self).components(separatedBy: "\r\n").allSatisfy { $0.utf8.count <= 75 })
+}
+
+@Test func invitationAddresses() {
+    #expect(InvitationAddress("Ann Lee <ann@example.com>") == InvitationAddress("Ann Lee <ann@example.com>"))
+    #expect(InvitationAddress("Ann Lee <ann@example.com>").email == "ann@example.com")
+    #expect(InvitationAddress("Ann Lee <ann@example.com>").name == "Ann Lee")
+    #expect(InvitationAddress(" bob@example.com ").email == "bob@example.com")
+    #expect(InvitationAddress.valid("bob@example.com"))
+    #expect(!InvitationAddress.valid("bob example.com"))
+    #expect(!InvitationAddress.valid("bob@"))
+}
