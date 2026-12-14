@@ -437,7 +437,6 @@ struct ContentView: View {
                 .focused($keyboardRow, equals: folder.folderID)
 #endif
                 .accessibilityFocused($focus, equals: folder.folderID)
-                .contextMenu { LibraryButtons(actions: folderActions(folder)) }
                 .accessibilityActions { LibraryButtons(actions: folderActions(folder)) }
             }
             ForEach(visibleItems) { item in
@@ -453,14 +452,7 @@ struct ContentView: View {
                 .focused($keyboardRow, equals: item.meetingID)
 #endif
                 .accessibilityFocused($focus, equals: item.meetingID)
-                .contextMenu { LibraryButtons(actions: meetingActions(item)) }
                 .accessibilityActions { LibraryButtons(actions: meetingActions(item)) }
-#if !os(macOS)
-                .swipeActions {
-                    Button("Delete", role: .destructive) { deletion = .meeting(item) }
-                    Button("Edit") { editor = .meeting(item) }
-                }
-#endif
             }
             if !searching && !favorites && current == nil && !showAll && items.contains(where: { $0.inTrash }) {
                 Button { showTrash = true } label: { Label("Trash", systemImage: "trash") }
@@ -727,7 +719,9 @@ private extension ContentView {
     private var moreMenu: some View {
         Menu {
             let library = commands
-            ForEach([MeetingCommand.Group.file, .view, .calendar, .contacts, .tools, .help], id: \.self) { group in
+            let groups = [MeetingCommand.Group.file, .edit, .view, .meeting, .folder, .calendar, .contacts, .tools, .help]
+                .filter { group in MeetingCommand.allCases.contains { $0.binding.group == group && library.action($0) != nil } }
+            ForEach(groups, id: \.self) { group in
                 Section(group.rawValue) {
                     ForEach(MeetingCommand.allCases.filter { $0.binding.group == group }) { command in
                         if let action = library.action(command) {
