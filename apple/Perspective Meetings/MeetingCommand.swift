@@ -161,7 +161,6 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     }
 }
 
-#if os(macOS)
 struct SupportDraft {
     static let address = "support@community-access.org"
     var category = "Question"
@@ -177,7 +176,14 @@ struct SupportDraft {
         let info = Bundle.main.infoDictionary
         let version = info?["CFBundleShortVersionString"] as? String ?? "unknown"
         let build = info?["CFBundleVersion"] as? String ?? "unknown"
-        return "Perspective Meetings for Mac \(version) (\(build))"
+        #if os(macOS)
+        let platform = "Mac"
+        #elseif os(visionOS)
+        let platform = "Apple Vision Pro"
+        #else
+        let platform = UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone"
+        #endif
+        return "Perspective Meetings for \(platform) \(version) (\(build))"
     }
     var subject: String { "[\(product)] " + summary.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
     var body: String {
@@ -191,10 +197,15 @@ struct SupportDraft {
         }.joined(separator: "\n\n")
     }
     var preview: String { "To: \(Self.address)\nSubject: \(subject)\n\n\(body)" }
+    var mailURL: URL? {
+        var parts = URLComponents()
+        parts.scheme = "mailto"
+        parts.path = Self.address
+        parts.queryItems = [URLQueryItem(name: "subject", value: subject), URLQueryItem(name: "body", value: body)]
+        return parts.url
+    }
 }
-#endif
 
-#if os(macOS)
 enum MeetingPasteMode: String, CaseIterable {
     case manual = "Manual paste only"
     case ask = "Ask before pasting"
@@ -207,7 +218,6 @@ enum MeetingPasteMode: String, CaseIterable {
         return self == .automatic && current.isEmpty ? .fill : .ask
     }
 }
-#endif
 
 enum OptionalPrompt: String, CaseIterable {
     case importJSON = "Import meetings"
@@ -223,10 +233,6 @@ enum OptionalPrompt: String, CaseIterable {
     case book = "Back up an address book"
 
     var skip: Bool {
-        #if os(macOS)
         (UserDefaults.standard.stringArray(forKey: "skippedPrompts") ?? []).contains(rawValue)
-        #else
-        false
-        #endif
     }
 }

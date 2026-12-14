@@ -42,13 +42,19 @@ struct Preferences: View {
 
 private struct SettingsDetail: View {
     let page: SettingsPage
-    #if os(macOS)
-        @AppStorage("meetingPasteMode") private var pasteMode = MeetingPasteMode.manual
-        @AppStorage("automaticReminderWindow") private var autoWindow = false
-        @AppStorage("allReminderEvents") private var allEvents = false
-        @AppStorage("accountReminders") private var accountAlerts = false
-        @State private var macOptions = false
-    #endif
+    @AppStorage("meetingPasteMode") private var pasteMode = MeetingPasteMode.manual
+    @AppStorage("automaticReminderWindow") private var autoWindow = false
+    @AppStorage("allReminderEvents") private var allEvents = false
+    @AppStorage("accountReminders") private var accountAlerts = false
+    @State private var macOptions = false
+    private var delivery: Binding<ReminderDelivery> {
+        Binding(get: { ReminderDelivery(window: autoWindow, notifications: localAlerts) }, set: { value in
+            autoWindow = value.window
+            let wasOn = localAlerts
+            localAlerts = value.notifications
+            if value.notifications && !wasOn { Reminders.shared.authorize() } else { Reminders.shared.update() }
+        })
+    }
     @AppStorage("meetingDateFormat") private var dateFormat = MeetingDateFormat.regional
     @AppStorage("zone") private var zone = ""
     @AppStorage("destination") private var destination = ""
@@ -70,11 +76,14 @@ private struct SettingsDetail: View {
                     #if os(macOS)
                         Button("Login, Menu Bar and Confirmations…") { macOptions = true }
                             .sheet(isPresented: $macOptions) { MacOptions() }
-                        Picker("Clipboard in New Meeting", selection: $pasteMode) {
-                            ForEach(MeetingPasteMode.allCases, id: \.self) { Text($0.rawValue) }
-                        }
-                        Text("Ask and automatic modes read the clipboard when you return to a new meeting. Replacing an existing link always asks first.")
+                    #else
+                        Button("Confirmations…") { macOptions = true }
+                            .sheet(isPresented: $macOptions) { ConfirmationOptions() }
                     #endif
+                    Picker("Clipboard in New Meeting", selection: $pasteMode) {
+                        ForEach(MeetingPasteMode.allCases, id: \.self) { Text($0.rawValue) }
+                    }
+                    Text("Ask and automatic modes read the clipboard when you open a new meeting or return to the app. Replacing an existing link always asks first.")
                     Toggle("Sort alphabetically", isOn: $alphabetical)
                     Toggle("Show meeting provider", isOn: $showProvider)
                     Toggle("Show folder counts including subfolders", isOn: $counts)
@@ -91,31 +100,30 @@ private struct SettingsDetail: View {
                         "These defaults apply to new events. Choose Include Device Calendars in Calendar to use an account."
                     )
                 case .reminders:
-                    #if os(macOS)
-                    Toggle("Open a window when reminders are due", isOn: $autoWindow)
-                        .onChange(of: autoWindow) { Reminders.shared.update() }
-                    Toggle("Apply reminders to all timed events", isOn: $allEvents)
-                        .onChange(of: allEvents) { Reminders.shared.update() }
+                    Picker("Reminder delivery", selection: delivery) {
+                        ForEach(ReminderDelivery.allCases, id: \.self) { Text($0.title) }
+                    }
+                    Text("The reminder window opens Due Reminders while the app is open. Notifications use generic text without event details.")
+                    Picker("Reminder event scope", selection: $allEvents) {
+                        Text("Selected local reminders only").tag(false)
+                        Text("All supported timed events").tag(true)
+                    }
+                    .onChange(of: allEvents) { Reminders.shared.update() }
                     if allEvents {
-                        Toggle("Include device account calendars in the background", isOn: $accountAlerts)
+                        Toggle("Include device account calendars", isOn: $accountAlerts)
                             .onChange(of: accountAlerts) {
                                 Task {
                                     if accountAlerts { await CalendarStore.shared.connect() }
                                     Reminders.shared.update()
                                 }
                             }
-                        Text("All events use the default lead (15 minutes if none) plus extra leads. Account reminders use the next 14 days and may duplicate Calendar alerts.")
+                        Text("All events use the default lead (15 minutes if none) plus extra leads. Account reminders use the next 14 days and may duplicate Calendar alerts. They refresh when the app opens.")
                         if accountAlerts && CalendarStore.shared.status != .fullAccess {
                             Text("Full Calendar access is required for account reminders.")
                         }
                     }
-                    #endif
                     Toggle("Show due reminders in the meeting list", isOn: $showDue)
                     TestNotificationButton()
-                    Toggle("On-device notifications", isOn: $localAlerts)
-                        .onChange(of: localAlerts) {
-                            if localAlerts { Reminders.shared.authorize() } else { Reminders.shared.update() }
-                        }
                     TextField(
                         "Default snooze in minutes (1–1440)",
                         value: Binding(
@@ -411,3 +419,67 @@ struct MacOptions: View {
     }
 }
 #endif
+
+
+enum ReminderDelivery: CaseIterable {
+    case both, window, notifications, neither
+    init(window: Bool, notifications: Bool) {
+        switch (window, notifications) {
+        case (true, true): self = .both
+        case (true, false): self = .window
+        case (false, true): self = .notifications
+        case (false, false): self = .neither
+        }
+    }
+    var window: Bool { self == .both || self == .window }
+    var notifications: Bool { self == .both || self == .notifications }
+    var title: String {
+        switch self {
+        case .both: "Reminder window and notifications"
+        case .window: "Reminder window only"
+        case .notifications: "Notifications only"
+        case .neither: "Neither"
+        }
+    }
+}
+
+/// Optional confirmations, applied only when the person chooses Apply.
+struct ConfirmationOptions: View {
+    @Environment(\.dismiss) private var dismiss
+    @AppStorage("skipCopyPrompt") private var skip = false
+    @State private var remember = false
+    @State private var skipped = Set<String>()
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Toggle("Skip the warning when copying a meeting link", isOn: $remember)
+                Section("Skip other confirmations") {
+                    ForEach(OptionalPrompt.allCases, id: \.rawValue) { action in
+                        Toggle(action.rawValue, isOn: Binding(
+                            get: { skipped.contains(action.rawValue) },
+                            set: { if $0 { skipped.insert(action.rawValue) } else { skipped.remove(action.rawValue) } }))
+                    }
+                }
+                Button("Restore Confirmation Prompts") { remember = false; skipped.removeAll() }
+                Text("Deletion, replacement and invitations always require confirmation. Changes apply when you choose Apply.")
+            }
+            .formStyle(.grouped)
+            .navigationTitle("Confirmations")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Apply") {
+                        skip = remember
+                        UserDefaults.standard.set(skipped.sorted(), forKey: "skippedPrompts")
+                        dismiss()
+                    }
+                }
+            }
+        }
+        .onAppear {
+            remember = skip
+            skipped = Set(UserDefaults.standard.stringArray(forKey: "skippedPrompts") ?? [])
+        }
+    }
+}

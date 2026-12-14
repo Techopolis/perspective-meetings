@@ -19,23 +19,26 @@ struct ContentView: View {
     @State private var tools: Item?
     @State private var rename: Entry?
     @State private var newName = ""
-#if os(macOS)
-    @Environment(\.openWindow) private var openWindow
-    @FocusState private var searchFocused: Bool
-    @FocusState private var keyboardRow: UUID?
     @State private var showPalette = false
     @State private var contextHelp: String?
     @State private var notificationPrompt = false
     @State private var showUpdates = false
     @State private var copyURL: URL?
     @AppStorage("skipCopyPrompt") private var skipCopy = false
-    @AppStorage("showMenuBar") private var menuVisible = true
-    @AppStorage("minimizeToMenu") private var minimizeToMenu = false
     @State private var showSupport = false
     @State private var website: MeetingCommand?
     @State private var pendingCommand: MeetingCommand?
+#if os(macOS)
+    @Environment(\.openWindow) private var openWindow
+    @FocusState private var searchFocused: Bool
+    @FocusState private var keyboardRow: UUID?
+    @AppStorage("showMenuBar") private var menuVisible = true
+    @AppStorage("minimizeToMenu") private var minimizeToMenu = false
     @Environment(\.openSettings) private var openSettings
     @AppStorage("settingsPage") private var settingsPage = SettingsPage.meetings
+#else
+    @Environment(\.openURL) private var openURL
+    @State private var showLog = false
 #endif
     @State private var showRecovery = false
     @State private var olderMeetings: [OlderMeeting] = []
@@ -133,6 +136,7 @@ struct ContentView: View {
                             .keyboardShortcut("c", modifiers: [.command, .option])
                     }
                     ToolbarItem { Button("Settings", systemImage: "gear") { settings = true }.keyboardShortcut(",") }
+                    ToolbarItem { moreMenu }
 #endif
                     ToolbarItem {
                         Button { editor = .folder(nil) } label: {
@@ -164,10 +168,6 @@ struct ContentView: View {
 #if os(macOS)
         .background(LibraryWindowAnchor().frame(width: 0, height: 0))
         .focusedSceneValue(\.libraryCommands, commands)
-        .alert("Context Help", isPresented: Binding(get: { contextHelp != nil }, set: { _ in contextHelp = nil })) {
-            Button("Keyboard Shortcuts") { settingsPage = .help; openSettings() }
-            Button("Close", role: .cancel) {}
-        } message: { Text(contextHelp ?? "") }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didMiniaturizeNotification)) { notice in
             guard menuVisible, minimizeToMenu, let window = notice.object as? NSWindow,
                   LibraryWindowAnchor.windows.contains(window), window.isMiniaturized else { return }
@@ -181,6 +181,24 @@ struct ContentView: View {
                 }
             }
         }
+#else
+        .sheet(isPresented: $settings) { Preferences() }
+        .sheet(isPresented: $showLog) { DiagnosticsReview(file: diagnosticsLog) }
+        .onChange(of: Reminders.shared.presentDue, initial: true) {
+            if Reminders.shared.presentDue {
+                Reminders.shared.presentDue = false
+                if reminderPage == nil { reminderPage = .due }
+            }
+        }
+#endif
+        .alert("Context Help", isPresented: Binding(get: { contextHelp != nil }, set: { _ in contextHelp = nil })) {
+#if os(macOS)
+            Button("Keyboard Shortcuts") { settingsPage = .help; openSettings() }
+#else
+            Button("Keyboard Shortcuts") { settings = true }
+#endif
+            Button("Close", role: .cancel) {}
+        } message: { Text(contextHelp ?? "") }
         .alert("Request a test notification?", isPresented: $notificationPrompt) {
             Button("Test") { deliverTest() }
             Button("Cancel", role: .cancel) {}
@@ -211,9 +229,6 @@ struct ContentView: View {
                 showPalette = false
             }
         }
-#else
-        .sheet(isPresented: $settings) { Preferences() }
-#endif
         .background { TransferMenu(request: $transferRequest) }
         .sheet(isPresented: $reviewContact) { ContactReview() }
         .sheet(isPresented: $exportContacts) { ContactExport() }
@@ -557,7 +572,6 @@ private extension ContentView {
         ]
     }
 
-#if os(macOS)
     private func deliverTest() {
         Task {
             do { try await Reminders.shared.testDelivery() }
@@ -568,15 +582,22 @@ private extension ContentView {
     private func openProject(_ command: MeetingCommand) {
         let path = command == .report ? "issues/new" : "releases"
         if let url = URL(string: "https://github.com/Techopolis/perspective-meetings/" + path) {
+#if os(macOS)
             NSWorkspace.shared.open(url)
+#else
+            openURL(url)
+#endif
         }
     }
 
     private func copyMeetingURL(_ url: URL) {
+#if os(macOS)
         NSPasteboard.general.clearContents()
         if !NSPasteboard.general.setString(url.absoluteString, forType: .string) { error = "Couldn’t copy link." }
-    }
+#else
+        UIPasteboard.general.string = url.absoluteString
 #endif
+    }
 
     func meetingActions(_ item: Item) -> [LibraryAction] {
         var actions = [LibraryAction(.details) {
@@ -588,11 +609,7 @@ private extension ContentView {
             actions.append(LibraryAction(.exportEvent) { exportingEvent = item })
             actions.append(LibraryAction(.schedule) { scheduled = item })
             actions.append(LibraryAction(.copyLink) {
-#if os(macOS)
                 if skipCopy { copyMeetingURL(url) } else { copyURL = url }
-#else
-                UIPasteboard.general.string = url.absoluteString
-#endif
             })
         }
         actions += [
@@ -609,6 +626,111 @@ private extension ContentView {
         ]
         return actions
     }
+
+#if !os(macOS)
+    private var diagnosticsLog: URL { MacLog.directory.appending(path: "Meetings.log") }
+
+    /// Every library command available on iPhone, iPad and Apple Vision Pro.
+    var commands: LibraryCommands {
+        var actions = [
+            LibraryAction(.newMeeting) { editor = .meeting(nil) },
+            LibraryAction(.newFolder) { editor = .folder(nil) },
+            LibraryAction(.importJSON) { transferRequest = TransferRequest(.importFile) },
+            LibraryAction(.exportJSON) { transferRequest = TransferRequest(.all) },
+            LibraryAction(.due) { reminderPage = .due },
+            LibraryAction(.manage) { reminderPage = .manage },
+            LibraryAction(.calendar) { calendar = .calendar },
+            LibraryAction(.findEvents) { calendar = .search },
+            LibraryAction(.recurringEvents) { calendar = .series },
+            LibraryAction(.agenda) { calendar = .calendar },
+            LibraryAction(.trash) { showTrash = true },
+            LibraryAction(.favorites) { showLibrary(favoritesOnly: true) },
+            LibraryAction(.all) { showLibrary(favoritesOnly: false) },
+            LibraryAction(.root) { showLibrary(favoritesOnly: false); showAll = false },
+            LibraryAction(.refresh) {
+                MeetingIndex.update()
+                CalendarStore.shared.refresh()
+                Reminders.shared.update()
+                error = "Refreshed the meeting index, calendar and reminders."
+            },
+            LibraryAction(.status) {
+                error = "\(children.count) folders and \(visibleItems.count) meetings displayed. \(active.count) active meetings in the library."
+            },
+            LibraryAction(.testNotification) {
+                if OptionalPrompt.test.skip { deliverTest() } else { notificationPrompt = true }
+            },
+            LibraryAction(.palette) { showPalette = true },
+            LibraryAction(.reviewContact) { reviewContact = true },
+            LibraryAction(.exportContacts) { exportContacts = true },
+            LibraryAction(.contacts) {
+                if let url = URL(string: "contacts://") { openURL(url) { if !$0 { error = "Contacts isn’t available." } } }
+            },
+            LibraryAction(.help) {
+                if let selection, visibleItems.contains(selection) {
+                    contextHelp = "Open Meeting Details before joining. Use the Actions rotor on a meeting to join, schedule, copy, move, rename or share it."
+                } else if favorites {
+                    contextHelp = "Favorites shows starred meetings across folders. Removing a favorite keeps the meeting in its folder."
+                } else {
+                    contextHelp = "Search finds meetings by title, provider or folder path. Use the More menu or Command-Shift-P for every command. Command-N adds a meeting. Command-K opens Calendar."
+                }
+            },
+            LibraryAction(.support) { showSupport = true },
+            LibraryAction(.updates) { showUpdates = true },
+            LibraryAction(.logs, title: "Review Diagnostics Log…") { MacLog.record(.diagnostics); showLog = true },
+            LibraryAction(.report) { if OptionalPrompt.issue.skip { openProject(.report) } else { website = .report } },
+            LibraryAction(.releases) { if OptionalPrompt.releases.skip { openProject(.releases) } else { website = .releases } }
+        ]
+        for command in MeetingCommand.allCases where command.opensSettings {
+            actions.append(LibraryAction(command) { settings = true })
+        }
+        if let current {
+            actions += folderActions(current)
+            actions.append(LibraryAction(.up) {
+                query = ""
+                selection = nil
+                currentID = current.parentID
+                focus = current.folderID
+            })
+        }
+        if let first = visibleItems.first {
+            actions.append(LibraryAction(.meetings) { focus = first.meetingID })
+        }
+        if let id = children.first?.folderID {
+            actions.append(LibraryAction(.folders) { focus = id })
+        }
+        if let selection, visibleItems.contains(selection) { actions += meetingActions(selection) }
+        let saved = SavedMeetingChoice.list(items, tree: tree,
+            favorite: { PersonalDetails.shared.record($0).favorite }, failure: { error = $0 })
+        return LibraryCommands(actions: actions, saved: saved.filter { $0.join != nil })
+    }
+
+    private var moreMenu: some View {
+        Menu {
+            let library = commands
+            ForEach([MeetingCommand.Group.file, .view, .calendar, .contacts, .tools, .help], id: \.self) { group in
+                Section(group.rawValue) {
+                    ForEach(MeetingCommand.allCases.filter { $0.binding.group == group }) { command in
+                        if let action = library.action(command) {
+                            Button(action.title, role: action.role, action: action.run)
+                                .keyboardShortcut(command.menuShortcut)
+                        }
+                    }
+                }
+            }
+        } label: {
+            Label("More", systemImage: "ellipsis.circle")
+        }
+        .accessibilityLabel("More commands")
+    }
+
+    func showLibrary(favoritesOnly: Bool) {
+        selection = nil
+        query = ""
+        currentID = nil
+        favorites = favoritesOnly
+        showAll = !favoritesOnly
+    }
+#endif
 
 #if os(macOS)
     var commands: LibraryCommands {
@@ -712,3 +834,39 @@ private extension ContentView {
     }
 #endif
 }
+
+#if !os(macOS)
+/// Shows the local log before it leaves the device. It records only operation names and outcomes.
+private struct DiagnosticsReview: View {
+    let file: URL
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        NavigationStack {
+            Form {
+                Text("The log lists times, operation names and whether each one worked. It never includes meeting links, titles, event text, contacts, account names or passwords. Review it before sharing.")
+                Section("Log") {
+                    let text = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
+                    Text(verbatim: text.isEmpty ? "The log is empty." : text).textSelection(.enabled)
+                }
+                ShareLink("Share Diagnostics Log", item: file)
+            }
+            .navigationTitle("Diagnostics Log")
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        }
+    }
+}
+#endif
+
+#if !os(macOS)
+extension MeetingCommand {
+    /// Toolbar buttons already own these shortcuts, and function keys have no iPad equivalent here.
+    var menuShortcut: KeyboardShortcut? {
+        switch self {
+        case .newMeeting, .newFolder, .calendar, .reviewContact, .settings, .help, .refresh, .status, .support:
+            return nil
+        default:
+            return KeyboardShortcut(binding.key, modifiers: binding.modifiers)
+        }
+    }
+}
+#endif

@@ -90,19 +90,35 @@ struct EntryEditor: View {
     let save: (String, String, UUID?) -> String?
     @State private var name: String
     @State private var link = ""
-#if os(macOS)
     @AppStorage("meetingPasteMode") private var pasteMode = MeetingPasteMode.manual
+#if os(macOS)
     @State private var windowAnchor = NSView()
+#else
+    @Environment(\.scenePhase) private var phase
+#endif
     @State private var lastCandidate: String?
     @State private var suggestion: String?
     @State private var pasteStatus = "No clipboard suggestion."
     @State private var showPasteStatus = false
 
     private func checkPasteboard() {
-        guard windowAnchor.window?.isKeyWindow == true, case .meeting(nil) = entry,
+#if os(macOS)
+        guard windowAnchor.window?.isKeyWindow == true else { return }
+#endif
+        guard case .meeting(nil) = entry,
               pasteMode != .manual, suggestion == nil,
               !showPasteStatus, error == nil else { return }
-        guard let candidate = NSPasteboard.general.string(forType: .string)?.trimmed,
+#if os(macOS)
+        let copied = NSPasteboard.general.string(forType: .string)
+#else
+        // Check for text first so iOS asks for paste permission only when something was copied.
+        guard UIPasteboard.general.hasStrings || UIPasteboard.general.hasURLs else {
+            pasteStatus = "No supported link available."
+            return
+        }
+        let copied = UIPasteboard.general.hasURLs ? UIPasteboard.general.url?.absoluteString : UIPasteboard.general.string
+#endif
+        guard let candidate = copied?.trimmed,
               Item.validatedURL(candidate) != nil else {
             pasteStatus = "No supported link available."
             return
@@ -117,7 +133,6 @@ struct EntryEditor: View {
             pasteStatus = "Filled the empty meeting link from the clipboard."
         }
     }
-#endif
     @State private var destination: UUID?
     @State private var error: String?
 
@@ -151,13 +166,11 @@ struct EntryEditor: View {
                             else { error = "The pasted text isn’t a supported meeting link." }
                         }.accessibilityLabel("Paste meeting link")
                     }
-#if os(macOS)
                     if case .meeting(nil) = entry, pasteMode != .manual {
                         Text(pasteStatus).font(.caption)
                         Button("Read Clipboard Status") { showPasteStatus = true }
                             .keyboardShortcut(KeyEquivalent("\u{F709}"), modifiers: [])
                     }
-#endif
                     Text("Paste a complete link, including https:// or a meeting app scheme. Saving won't open it.").font(.caption)
                 }
                 Picker("Folder", selection: $destination) {
@@ -199,6 +212,10 @@ struct EntryEditor: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             checkPasteboard()
         }
+#else
+        .onAppear { checkPasteboard() }
+        .onChange(of: phase) { if phase == .active { checkPasteboard() } }
+#endif
         .alert(link.isEmpty ? "Paste the copied link?" : "Replace the current link?",
                isPresented: Binding(get: { suggestion != nil }, set: { _ in suggestion = nil }),
                presenting: suggestion) { candidate in
@@ -211,7 +228,6 @@ struct EntryEditor: View {
         .alert("Clipboard Status", isPresented: $showPasteStatus) {
             Button("OK") {}
         } message: { Text(pasteStatus) }
-#endif
     }
 
     private var cancelButton: some View {

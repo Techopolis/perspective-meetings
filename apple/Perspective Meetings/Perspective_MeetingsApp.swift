@@ -10,9 +10,7 @@ struct Perspective_MeetingsApp: App {
         _ = MeetingFiles.directory
         #endif
         Reminders.shared.install()
-        #if os(macOS)
         MacLog.record(.launch)
-        #endif
     }
 #if os(macOS)
     @AppStorage("showMenuBar") private var showMenuBar = true
@@ -21,10 +19,10 @@ struct Perspective_MeetingsApp: App {
         WindowGroup(id: "meetings") {
             ContentView()
                 .onAppear { Reminders.shared.update() }
-                #if os(macOS)
                 .onReceive(NotificationCenter.default.publisher(for: .EKEventStoreChanged)) { _ in
                     Reminders.shared.update()
                 }
+                #if os(macOS)
                 .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)) { _ in
                     Reminders.shared.update()
                 }
@@ -122,7 +120,6 @@ private struct QuickMeetings: View {
 }
 #endif
 
-#if os(macOS)
 @MainActor enum MacLog {
     enum Operation: String { case launch, backup, recovery, updates, contacts, reminders, calendar, diagnostics }
     static var directory: URL { MeetingFiles.directory.appending(path: "Diagnostics") }
@@ -149,7 +146,7 @@ private struct QuickMeetings: View {
 
 struct UpdateReview: View {
     @Environment(\.dismiss) private var dismiss
-    @State private var status = "Checking the Mac App Store…"
+    @State private var status = "Checking the App Store…"
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text("Check for Updates").font(.headline).accessibilityAddTraits(.isHeader)
@@ -157,7 +154,10 @@ struct UpdateReview: View {
             Text("For beta builds, check TestFlight separately.")
             Link("Open App Store Listing", destination: URL(string: "https://apps.apple.com/app/id6482987795")!)
             Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
-        }.padding().frame(width: 420)
+        }.padding()
+        #if os(macOS)
+        .frame(width: 420)
+        #endif
         .task {
             #if PORTABLE_MEETINGS
             status = "This local portable build is updated by rebuilding it from source."
@@ -167,7 +167,11 @@ struct UpdateReview: View {
                 let results: [App]
             }
             do {
+                #if os(macOS)
                 let url = URL(string: "https://itunes.apple.com/lookup?id=6482987795&entity=macSoftware")!
+                #else
+                let url = URL(string: "https://itunes.apple.com/lookup?id=6482987795")!
+                #endif
                 let (data, response) = try await URLSession.shared.data(from: url)
                 guard (response as? HTTPURLResponse)?.statusCode == 200,
                       let app = try JSONDecoder().decode(Listing.self, from: data).results.first(where: {
@@ -179,11 +183,11 @@ struct UpdateReview: View {
                     : "No newer public version found. Installed version: \(current)."
                 MacLog.record(.updates)
             } catch {
-                status = "Couldn’t verify a public Mac version. Check your connection or open the store."
+                status = "Couldn’t verify a public version. Check your connection or open the store."
                 MacLog.record(.updates, success: false)
             }
             #endif
         }
     }
 }
-#endif
+

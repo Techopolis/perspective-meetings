@@ -5,11 +5,15 @@ import UserNotifications
 final class Reminders: NSObject, UNUserNotificationCenterDelegate {
     static let shared = Reminders()
     private let center = UNUserNotificationCenter.current()
-    #if os(macOS) && !MEETING_TESTS
+    #if !MEETING_TESTS
     private var accounts = [Schedule]()
     private var shown = Set<String>()
-    private var panel: NSPanel?
     private var timer: Timer?
+    /// Set when new reminders become due and the person asked for the reminder window.
+    var presentDue = false
+    #if os(macOS)
+    private var panel: NSPanel?
+    #endif
     func source(_ event: Schedule) -> String {
         accounts.contains(where: { $0.id == event.id }) ? "Account calendar" : "On This Device"
     }
@@ -65,7 +69,7 @@ final class Reminders: NSObject, UNUserNotificationCenterDelegate {
 
     func plan(at now: Date = Date()) -> ReminderPlan {
         var events = CalendarStore.shared.local
-        #if os(macOS) && !MEETING_TESTS
+        #if !MEETING_TESTS
         let prefs = UserDefaults.standard
         if prefs.bool(forKey: "allReminderEvents") {
             let lead = prefs.object(forKey: "lead") as? Int ?? -1
@@ -109,11 +113,11 @@ final class Reminders: NSObject, UNUserNotificationCenterDelegate {
         let delivered = await center.deliveredNotifications()
         let settings = await center.notificationSettings()
         guard !Task.isCancelled else { return }
-        #if os(macOS) && !MEETING_TESTS
+        #if !MEETING_TESTS
         refreshAccounts()
         #endif
         let snapshot = plan()
-        #if os(macOS) && !MEETING_TESTS
+        #if !MEETING_TESTS
         scheduleWindow(snapshot)
         #endif
         save(snapshot.decisions)
@@ -172,7 +176,7 @@ final class Reminders: NSObject, UNUserNotificationCenterDelegate {
     }
 
     private func handle(_ id: String, action: String) async {
-        #if os(macOS) && !MEETING_TESTS
+        #if !MEETING_TESTS
         refreshAccounts()
         #endif
         guard let event = plan().due.first(where: { $0.reminderID == id }) else { return }
@@ -195,7 +199,7 @@ final class Reminders: NSObject, UNUserNotificationCenterDelegate {
     }
 }
 
-#if os(macOS) && !MEETING_TESTS
+#if !MEETING_TESTS
 import EventKit
 import CryptoKit
 
@@ -234,6 +238,7 @@ extension Reminders {
         let due = Set(snapshot.due.map(\.reminderID))
         if prefs.bool(forKey: "automaticReminderWindow") {
             if !due.subtracting(shown).isEmpty {
+                #if os(macOS)
                 if panel == nil {
                     let window = NSPanel(contentViewController: NSHostingController(rootView:
                         ReminderList(page: .due, closeWindow: { [weak self] in self?.panel?.orderOut(nil) })))
@@ -245,13 +250,20 @@ extension Reminders {
                     panel = window
                 }
                 panel?.orderFrontRegardless()
+                #else
+                presentDue = true
+                #endif
             }
             shown = due
+            #if os(macOS)
             if due.isEmpty { panel?.orderOut(nil) }
+            #endif
             if let end = snapshot.due.map(\.end).min() { next = min(next ?? .distantFuture, end) }
         } else {
             shown = []
+            #if os(macOS)
             panel?.orderOut(nil)
+            #endif
         }
         if let next {
             timer = Timer.scheduledTimer(withTimeInterval: max(1, next.timeIntervalSinceNow + 0.25), repeats: false) { _ in

@@ -30,9 +30,7 @@ struct ReminderList: View {
                         if current.due.isEmpty { Text("No reminders due.") }
                         ForEach(current.due, id: \.reminderID) { event in
                             Section {
-                                #if os(macOS)
                                 Text(reminders.source(event))
-                                #endif
                                 Text(dateFormat.timestamp(event.start, in: .current))
                                 if let url = Item.validatedURL(event.link) {
                                     Button("Join \(event.title)") {
@@ -172,11 +170,7 @@ struct TestNotificationButton: View {
     }
     var body: some View {
         Button("Test Notification") {
-            #if os(macOS)
             if OptionalPrompt.test.skip { test() } else { confirm = true }
-            #else
-            test()
-            #endif
         }.alert("Request a test notification?", isPresented: $confirm) {
             Button("Test") { test() }
             Button("Cancel", role: .cancel) {}

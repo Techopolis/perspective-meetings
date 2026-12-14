@@ -35,7 +35,6 @@ struct LibraryButtons: View {
     }
 }
 
-#if os(macOS)
     struct SavedMeetingChoice: Identifiable {
         let id: PersistentIdentifier
         let item: Item
@@ -86,6 +85,7 @@ struct LibraryButtons: View {
         }
     }
 
+#if os(macOS)
     struct MeetingsMenu: Commands {
         @FocusedValue(\.libraryCommands) private var library
         @Environment(\.openWindow) private var openWindow
@@ -133,6 +133,8 @@ struct LibraryButtons: View {
         }
     }
 
+#endif
+
     extension MeetingCommand {
         var unavailableReason: String {
             switch self {
@@ -140,9 +142,12 @@ struct LibraryButtons: View {
             case .folders: "No subfolders are displayed."
             case .meetings: "No meetings are displayed."
             case .join, .copyLink, .schedule, .exportEvent: "Select a meeting with a valid link."
+            case .newWindow, .contacts: "Not available on this device."
             default: "Select a meeting first."
             }
         }
+
+        var opensSettings: Bool { page != nil }
 
         var page: SettingsPage? {
             switch self {
@@ -200,21 +205,25 @@ struct LibraryButtons: View {
                 }
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
             }
-            .padding().frame(minWidth: 560, minHeight: 420)
+            .padding()
+            #if os(macOS)
+            .frame(minWidth: 560, minHeight: 420)
+            #endif
             .onAppear { searching = true }
         }
     }
-#endif
 
-#if os(macOS)
+
 private struct SupportPreview: View {
     let draft: SupportDraft
     @State private var status = ""
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         Text(draft.preview).textSelection(.enabled)
-        HStack {
+        Group {
             Button("Open Email Draft") {
+                #if os(macOS)
                 guard let mail = NSSharingService(named: .composeEmail),
                       mail.canPerform(withItems: [draft.body]) else {
                     status = "Mail is unavailable. Choose Copy Message to use webmail."
@@ -224,11 +233,26 @@ private struct SupportPreview: View {
                 mail.subject = draft.subject
                 mail.perform(withItems: [draft.body])
                 status = "Review the draft in Mail. If it did not open, use Copy Message."
+                #else
+                guard let url = draft.mailURL else {
+                    status = "Couldn’t create the draft. Choose Copy Message instead."
+                    return
+                }
+                openURL(url) { opened in
+                    status = opened ? "Review and send the draft in your email app."
+                        : "No email app is set up. Choose Copy Message and paste it into your email service."
+                }
+                #endif
             }
             Button("Copy Message") {
+                #if os(macOS)
                 NSPasteboard.general.clearContents()
                 status = NSPasteboard.general.setString(draft.preview, forType: .string)
                     ? "Message copied." : "Copy failed. Select the preview and copy it manually."
+                #else
+                UIPasteboard.general.string = draft.preview
+                status = "Message copied. Paste it into an email to \(SupportDraft.address)."
+                #endif
             }
         }
         if !status.isEmpty { Text(status) }
@@ -241,8 +265,40 @@ struct SupportForm: View {
     @State private var discard = false
 
     var body: some View {
+        #if os(macOS)
         VStack {
             Text("Get Help from Support").font(.title2).accessibilityAddTraits(.isHeader)
+            form
+            closeButton
+        }
+        .padding().frame(minWidth: 530, minHeight: 520)
+        .interactiveDismissDisabled()
+        .confirmationDialog("Discard this support form?", isPresented: $discard) { discardButtons }
+        #else
+        NavigationStack {
+            form
+                .navigationTitle("Get Help from Support")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .cancellationAction) { closeButton } }
+        }
+        .interactiveDismissDisabled()
+        .confirmationDialog("Discard this support form?", isPresented: $discard) { discardButtons }
+        #endif
+    }
+
+    @ViewBuilder private var discardButtons: some View {
+        Button("Discard", role: .destructive) { dismiss() }
+        Button("Keep Editing", role: .cancel) {}
+    }
+
+    private var closeButton: some View {
+        Button("Close") {
+            if [draft.summary, draft.message, draft.expected, draft.steps, draft.reply, draft.reader]
+                .allSatisfy(\.isEmpty) { dismiss() } else { discard = true }
+        }.keyboardShortcut(.cancelAction)
+    }
+
+    private var form: some View {
             Form {
                 Text("Review your message for private information. No logs or meeting data are attached. Only your email app can send the draft.")
                 Picker("Message type", selection: $draft.category) {
@@ -261,17 +317,5 @@ struct SupportForm: View {
                     else { Text("Enter a subject and message to preview the draft for \(SupportDraft.address).") }
                 }
             }.formStyle(.grouped)
-            Button("Close") {
-                if [draft.summary, draft.message, draft.expected, draft.steps, draft.reply, draft.reader]
-                    .allSatisfy(\.isEmpty) { dismiss() } else { discard = true }
-            }.keyboardShortcut(.cancelAction)
-        }
-        .padding().frame(minWidth: 530, minHeight: 520)
-        .interactiveDismissDisabled()
-        .confirmationDialog("Discard this support form?", isPresented: $discard) {
-            Button("Discard", role: .destructive) { dismiss() }
-            Button("Keep Editing", role: .cancel) {}
-        }
     }
 }
-#endif
