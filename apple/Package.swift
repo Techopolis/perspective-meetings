@@ -2,6 +2,9 @@
 import PackageDescription
 
 let package = Package(name: "ScheduleChecks", platforms: [.macOS(.v14)], targets: [
+    .target(name: "FolderSync", path: "FolderSync"),
+    .testTarget(name: "FolderSyncTests", dependencies: ["FolderSync"], path: "FolderSyncTests",
+                resources: [.copy("Fixtures")]),
     .target(name: "ScheduleCore", path: "Perspective Meetings", exclude: [
         "Assets.xcassets", "Preview Content", "PrivacyInfo.xcprivacy", "Mobile.entitlements",
         "Perspective MeetingsRelease.entitlements", "Perspective_Meetings.entitlements",

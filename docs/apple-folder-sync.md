@@ -1,0 +1,18 @@
+# Apple folder sync engineering notes
+
+## Scope
+
+The Swift package target FolderSync implements in-memory version 1 file validation and encoding, revision graph analysis and folder projection. The source for these rules is the December 21 cross-platform contract. The fixtures are synthetic examples from sections 2.4 and 2.5. Run `swift test --package-path apple`. The app does not link this target. Manual transfer v1, the shipped database schema and CloudKit behavior are unchanged.
+
+The public Windows main checked at 763fe62 contains the older transfer implementation. Its transfer tests cannot demonstrate folder sync. Obtain the matching Windows release and development revisions and run a common fixture corpus before asserting compatibility. In particular, check provider metadata, conflict group counts and deleted-parent, cycle and same-name review with the development implementation.
+
+## Integration boundaries
+
+- Build a new candidate history for each scan. Retain the last accepted original bytes. Check the marker, file count, names, sizes and disappearance or modification of previously accepted files before advancing. A failed graph check invalidates the entire candidate. Graph heads describe known revisions, including records that may still need a parent or conflict review. Never write them directly to SwiftData.
+- Derive a complete transaction plan before materializing records. Hold an entire operation if a dependency, unknown parent or conflict blocks it. Keep unrelated changes moving. Supply the projection with conflict-free values and deleted folders' previous parents. Preserve repair metadata alongside the original values so display changes never enter the outbox. Confirm ambiguous last-active ancestry after competing moves with the Windows team.
+- Start integration with the iOS and iPadOS on-device library in MeetingStore.localLibrary(). Keep the private iCloud.Meetings container separate. Map system Trash to a state, preserve timestamps and activity IDs, keep invalid links inert and back up before ID assignment. Do not publish missing-ID repairs until they converge. The standard signed Mac app shares the private container. The portable Mac has separate local storage. Neither is a verified folder sync target.
+- Before enabling saves, prove a single durable transaction for the local edit and outbox or an equivalent replay-safe journal. Persist immutable operation bytes and identity, per-record bases, receipt and origin. Serialize all triggers. Test crashes before and after every boundary, duplicate deliveries, offline edits, simultaneous saves and import, restore, purge and folder promotion. CloudKit additionally needs signed multi-device evidence for remote changes, concurrent edits and echo prevention. Keep it disabled for folder sync until proven.
+- Use the directory picker, balanced security-scoped bookmark access and coordinated reads and exclusive same-directory publication. Test placeholders, revoked permissions, storage failures, metadata and conflict copies. Never infer deletion from absence. Never log payloads. Preserve every copy during recovery.
+- Require read-only preview and confirmed merge, plain-text history warnings, explicit review with hidden links, deterministic recommendations, local choice notices, recovery and accessible status. Verify keyboard and screen readers, foreground scheduling and best-effort background behavior. Exercise all cross-device scenarios in both directions on signed Apple and real Windows builds. Measure provider timings separately from the synthetic 640-record test.
+
+No provider support, beta readiness or public release is established by these tests.
