@@ -1,0 +1,19 @@
+name: Checks
+targets:
+  Checks:
+    type: bundle.ui-testing
+    platform: iOS
+    deploymentTarget: '17.4'
+    sources: [Test]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: online.techopolis.MeetingsIsolatedChecks
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: '5.0'
+schemes:
+  Checks:
+    build:
+      targets:
+        Checks: [test]
+    test:
+      targets: [Checks]

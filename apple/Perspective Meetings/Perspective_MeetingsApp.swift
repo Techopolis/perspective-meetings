@@ -21,7 +21,13 @@ struct Perspective_MeetingsApp: App {
 #endif
     var body: some Scene {
         WindowGroup(id: "meetings") {
-            ContentView()
+            Group {
+                #if os(iOS)
+                LibraryRoot()
+                #else
+                ContentView()
+                #endif
+            }
                 .onAppear { Reminders.shared.update() }
                 .onReceive(NotificationCenter.default.publisher(for: .EKEventStoreChanged)) { _ in
                     Reminders.shared.update()
@@ -32,7 +38,9 @@ struct Perspective_MeetingsApp: App {
                 }
                 #endif
         }
+        #if !os(iOS)
         .modelContainer(MeetingStore.container)
+        #endif
 #if os(iOS)
         .onChange(of: phase) { if phase == .background { BackgroundRefresh.schedule() } }
         .backgroundTask(.appRefresh(BackgroundRefresh.identifier)) {
@@ -205,11 +213,35 @@ struct UpdateReview: View {
 #if os(iOS)
 import BackgroundTasks
 
+private struct LibraryRoot: View {
+    @State private var offline = false
+
+    var body: some View {
+        ContentView(switchLibrary: { offline = true })
+            .modelContainer(MeetingStore.container)
+            .fullScreenCover(isPresented: $offline) {
+                if let store = try? MeetingStore.localLibrary() {
+                    ContentView(offline: true, switchLibrary: { offline = false })
+                        .modelContainer(store)
+                        .interactiveDismissDisabled()
+                } else {
+                    ContentUnavailableView {
+                        Label("On-Device Library Unavailable", systemImage: "exclamationmark.triangle")
+                    } description: {
+                        Text("The library could not be opened. Its contents have not been replaced.")
+                    } actions: {
+                        Button("Return to Synced Library") { offline = false }
+                    }
+                }
+            }
+    }
+}
+
 /// Home Screen quick actions stand in for the Windows tray menu.
 final class MeetingAppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication, configurationForConnecting session: UISceneSession,
                      options: UIScene.ConnectionOptions) -> UISceneConfiguration {
-        if let item = options.shortcutItem { MainActor.assumeIsolated { QuickActions.handle(item) } }
+        if let item = options.shortcutItem { QuickActions.handle(item) }
         let configuration = UISceneConfiguration(name: nil, sessionRole: session.role)
         configuration.delegateClass = MeetingSceneDelegate.self
         return configuration
@@ -217,8 +249,9 @@ final class MeetingAppDelegate: NSObject, UIApplicationDelegate {
 }
 
 final class MeetingSceneDelegate: NSObject, UIWindowSceneDelegate {
-    func windowScene(_ windowScene: UIWindowScene, performActionFor shortcutItem: UIApplicationShortcutItem) async -> Bool {
-        await MainActor.run { QuickActions.handle(shortcutItem) }
+    func windowScene(_ windowScene: UIWindowScene, performActionFor shortcutItem: UIApplicationShortcutItem,
+                     completionHandler: @escaping (Bool) -> Void) {
+        completionHandler(QuickActions.handle(shortcutItem))
     }
 }
 

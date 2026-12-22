@@ -1,3 +1,4 @@
+import SwiftData
 import SwiftUI
 
 @Observable @MainActor
@@ -7,9 +8,11 @@ final class PersonalDetails {
         var note = ""
     }
     static let shared = PersonalDetails()
-    private let file = MeetingFiles.directory.appending(path: "PersonalDetails.json")
+    static let offline = PersonalDetails(filename: "OfflinePersonalDetails.json")
+    private let file: URL
     private var records: [UUID: Record]?
-    private init() {
+    private init(filename: String = "PersonalDetails.json") {
+        file = MeetingFiles.directory.appending(path: filename)
         if FileManager.default.fileExists(atPath: file.path) {
             records = try? JSONDecoder().decode([UUID: Record].self, from: Data(contentsOf: file))
         } else {
@@ -34,7 +37,13 @@ struct PersonalControls: View {
     @State private var editing = false
     @State private var text = ""
     @State private var failed = false
-    private let details = PersonalDetails.shared
+    @Environment(\.modelContext) private var context
+    private var details: PersonalDetails {
+        #if os(iOS)
+        if MeetingStore.isOffline(context.container) { return .offline }
+        #endif
+        return .shared
+    }
     var body: some View {
         let record = details.record(item)
         Button(

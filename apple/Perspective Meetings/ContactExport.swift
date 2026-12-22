@@ -281,7 +281,7 @@ struct SelectedCard: Identifiable {
             NavigationStack {
                 List {
                     Text(
-                        "Choose contacts to review. Opening a card may require Contacts access. Saving in the system editor can sync changes to the contact’s account."
+                        "Choose contacts to review. Opening a card may require Contacts access. Review changes before saving. Updates may sync to the contact’s account."
                     )
                     #if os(macOS)
                         CardPicker(add: select)
@@ -337,7 +337,7 @@ struct SelectedCard: Identifiable {
                                 }.accessibilityElement(children: .combine)
                             }
                             .disabled(loading)
-                            .accessibilityHint("Review or edit this contact in the system editor")
+                            .accessibilityHint("Review or edit this contact")
                             preview(row)
                         }
                     }
@@ -366,8 +366,7 @@ struct SelectedCard: Identifiable {
                     query = ""
                 }
             ) { card in
-                #if os(macOS)
-                // The Mac system card is read-only, so edit with the same fields as Windows.
+                #if os(macOS) || os(iOS)
                 ContactEditor(id: card.id) { presented = nil }
                 #else
                 NavigationStack {
@@ -437,7 +436,11 @@ struct SelectedCard: Identifiable {
                     throw CocoaError(.fileReadNoPermission)
                 }
             }
+            #if os(iOS) || os(macOS)
+            let keys = [CNContactIdentifierKey as CNKeyDescriptor]
+            #else
             let keys = [await MainActor.run { CNContactViewController.descriptorForRequiredKeys() }]
+            #endif
             return try Self(contact: store.unifiedContact(withIdentifier: id, keysToFetch: keys), store: store)
         }
     }
@@ -709,7 +712,9 @@ struct ContactDraft: Equatable {
         if text.isEmpty { return nil }
         let parts = text.split(separator: "-", omittingEmptySubsequences: false).map(String.init)
         var components = DateComponents()
-        if parts.count == 3, parts[0].count == 4, let year = Int(parts[0]), let month = Int(parts[1]),
+        guard parts.suffix(2).allSatisfy({ $0.count == 2 }),
+              parts.joined().utf8.allSatisfy({ (48...57).contains($0) }) else { throw ContactEditError.birthday }
+        if parts.count == 3, parts[0].count == 4, let year = Int(parts[0]), year > 0, let month = Int(parts[1]),
             let day = Int(parts[2])
         {
             components.year = year
@@ -752,24 +757,27 @@ struct ContactDraft: Equatable {
 
     /// Copies the draft onto a fresh copy of the card. Unchanged entries keep their identity.
     func apply(to contact: CNMutableContact) throws {
-        contact.givenName = givenName.trimmed
-        contact.middleName = middleName.trimmed
-        contact.familyName = familyName.trimmed
-        contact.nickname = nickname.trimmed
-        contact.phoneticGivenName = phoneticGivenName.trimmed
-        contact.phoneticFamilyName = phoneticFamilyName.trimmed
-        contact.organizationName = organization.trimmed
-        contact.departmentName = department.trimmed
-        contact.jobTitle = jobTitle.trimmed
-        contact.birthday = try birthdayComponents()
+        let before = ContactDraft(contact)
+        if givenName != before.givenName { contact.givenName = givenName.trimmed }
+        if middleName != before.middleName { contact.middleName = middleName.trimmed }
+        if familyName != before.familyName { contact.familyName = familyName.trimmed }
+        if nickname != before.nickname { contact.nickname = nickname.trimmed }
+        if phoneticGivenName != before.phoneticGivenName { contact.phoneticGivenName = phoneticGivenName.trimmed }
+        if phoneticFamilyName != before.phoneticFamilyName { contact.phoneticFamilyName = phoneticFamilyName.trimmed }
+        if organization != before.organization { contact.organizationName = organization.trimmed }
+        if department != before.department { contact.departmentName = department.trimmed }
+        if jobTitle != before.jobTitle { contact.jobTitle = jobTitle.trimmed }
+        if birthday != before.birthday { contact.birthday = try birthdayComponents() }
 
-        func labeled<T>(_ entries: [ContactEntry], existing: [CNLabeledValue<T>], labels: [String],
+        func labeled<T: NSObject>(_ entries: [ContactEntry], existing: [CNLabeledValue<T>], labels: [String],
                         make: (String) -> T) -> [CNLabeledValue<T>] {
             entries.filter { !$0.value.trimmed.isEmpty }.map { entry in
                 let label = Self.raw(entry.label, from: labels)
                 let value = make(entry.value.trimmed)
                 if let old = existing.first(where: { $0.identifier == entry.source }) {
-                    return old.settingLabel(label, value: value)
+                    let storedLabel = Self.display(old.label) == entry.label ? old.label : label
+                    if old.value.isEqual(value), storedLabel == old.label { return old }
+                    return old.settingLabel(storedLabel, value: value)
                 }
                 return CNLabeledValue(label: label, value: value)
             }
@@ -788,15 +796,18 @@ struct ContactDraft: Equatable {
         }
         let oldAddresses = contact.postalAddresses
         contact.postalAddresses = addresses.filter { !$0.isEmpty }.map { entry in
-            let address = CNMutablePostalAddress()
+            let previous = oldAddresses.first(where: { $0.identifier == entry.source })
+            let address = previous?.value.mutableCopy() as? CNMutablePostalAddress ?? CNMutablePostalAddress()
             address.street = entry.street.trimmed
             address.city = entry.city.trimmed
             address.state = entry.state.trimmed
             address.postalCode = entry.postalCode.trimmed
             address.country = entry.country.trimmed
             let label = Self.raw(entry.label, from: Self.addressLabels)
-            if let old = oldAddresses.first(where: { $0.identifier == entry.source }) {
-                return old.settingLabel(label, value: address)
+            if let old = previous {
+                let storedLabel = Self.display(old.label) == entry.label ? old.label : label
+                if old.value.isEqual(address), storedLabel == old.label { return old }
+                return old.settingLabel(storedLabel, value: address)
             }
             return CNLabeledValue(label: label, value: address as CNPostalAddress)
         }
@@ -825,35 +836,48 @@ enum ContactEditError: LocalizedError {
         @State private var confirming = false
         @State private var discarding = false
         @State private var error: String?
-        private var changed: Bool { loaded && draft != original }
+        private var changed: Bool { loaded && !draft.changes(from: original).isEmpty }
+        @AppStorage("contactSectionOrder") private var order = ""
+        @AppStorage("hiddenContactSections") private var hidden = ""
+        private let sections = ["Name", "Work", "Birthday", "Email addresses", "Phone numbers", "Addresses", "URLs", "Related names"]
+        private var ordered: [String] {
+            let saved = order.components(separatedBy: ",")
+            return saved.count == sections.count && Set(saved) == Set(sections) ? saved : sections
+        }
+        private var visible: [String] {
+            let fields = ordered.filter { !hidden.components(separatedBy: ",").contains($0) }
+            return fields.isEmpty ? ordered : fields
+        }
+
+        private var fieldOptions: some View {
+            DisclosureGroup("Choose and Reorder Fields") {
+                ForEach(ordered, id: \.self) { name in
+                    Toggle("Show " + name, isOn: Binding(get: { visible.contains(name) }, set: { show in
+                        var included = Set(visible)
+                        if show { included.insert(name) } else { included.remove(name) }
+                        guard !included.isEmpty else { return }
+                        hidden = sections.filter { !included.contains($0) }.joined(separator: ",")
+                    })).disabled(visible.count == 1 && visible.contains(name))
+                    Button("Move " + name + " up") {
+                        var names = ordered
+                        guard let i = names.firstIndex(of: name), i > 0 else { return }
+                        names.swapAt(i, i - 1)
+                        order = names.joined(separator: ",")
+                    }.disabled(ordered.first == name)
+                }
+                Button("Show All Fields in Default Order") { order = ""; hidden = "" }
+                Text("Hidden fields keep any changes you made. Review the list of changes before saving.")
+            }
+        }
 
         var body: some View {
             NavigationStack {
                 Form {
                     if loaded {
-                        Section("Name") {
-                            field("First name", $draft.givenName)
-                            field("Middle name", $draft.middleName)
-                            field("Last name", $draft.familyName)
-                            field("Nickname", $draft.nickname)
-                            field("Phonetic first name", $draft.phoneticGivenName)
-                            field("Phonetic last name", $draft.phoneticFamilyName)
+                        fieldOptions
+                        ForEach(visible, id: \.self) { name in
+                            contactSection(name)
                         }
-                        Section("Work") {
-                            field("Organization", $draft.organization)
-                            field("Department", $draft.department)
-                            field("Job title", $draft.jobTitle)
-                        }
-                        Section("Birthday") {
-                            field("Birthday, year month day", $draft.birthday)
-                            Text("Use YYYY-MM-DD, such as 1990-04-21. Leave blank for none.")
-                        }
-                        entries("Email", plural: "Email addresses", $draft.emails, labels: ContactDraft.emailLabels)
-                        entries("Phone", plural: "Phone numbers", $draft.phones, labels: ContactDraft.phoneLabels)
-                        addressSection
-                        entries("URL", plural: "URLs", $draft.urls, labels: ContactDraft.urlLabels)
-                        entries("Related name", plural: "Related names", $draft.related,
-                                labels: ContactDraft.relatedLabels)
                         Section {
                             Text("Photos and other card details are kept as they are. Notes can only be edited in Contacts.")
                         }
@@ -883,7 +907,7 @@ enum ContactEditError: LocalizedError {
             .frame(minWidth: 560, minHeight: 600)
             #endif
             .interactiveDismissDisabled(changed)
-            .task { load() }
+            .task { if !loaded { load() } }
             .alert("Save changes to this contact?", isPresented: $confirming) {
                 Button("Save Changes") { save() }
                 Button("Cancel", role: .cancel) {}
@@ -899,6 +923,43 @@ enum ContactEditError: LocalizedError {
                 Button("OK") {}
             } message: {
                 Text(error ?? "")
+            }
+        }
+
+        @ViewBuilder private func contactSection(_ name: String) -> some View {
+            switch name {
+            case "Name":
+                Section("Name") {
+                    field("First name", $draft.givenName)
+                    field("Middle name", $draft.middleName)
+                    field("Last name", $draft.familyName)
+                    field("Nickname", $draft.nickname)
+                    field("Phonetic first name", $draft.phoneticGivenName)
+                    field("Phonetic last name", $draft.phoneticFamilyName)
+                }
+            case "Work":
+                Section("Work") {
+                    field("Organization", $draft.organization)
+                    field("Department", $draft.department)
+                    field("Job title", $draft.jobTitle)
+                }
+            case "Birthday":
+                Section("Birthday") {
+                    field("Birthday, year month day", $draft.birthday)
+                    Text("Use YYYY-MM-DD, such as 1990-04-21. Use --04-21 without a year or leave blank for none.")
+                }
+            case "Email addresses":
+                entries("Email", plural: "Email addresses", $draft.emails, labels: ContactDraft.emailLabels)
+            case "Phone numbers":
+                entries("Phone", plural: "Phone numbers", $draft.phones, labels: ContactDraft.phoneLabels)
+            case "Addresses":
+                addressSection
+            case "URLs":
+                entries("URL", plural: "URLs", $draft.urls, labels: ContactDraft.urlLabels)
+            case "Related names":
+                entries("Related name", plural: "Related names", $draft.related,
+                        labels: ContactDraft.relatedLabels)
+            default: EmptyView()
             }
         }
 

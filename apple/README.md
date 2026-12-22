@@ -34,4 +34,4 @@ For device testing, open `apple/Perspective Meetings.xcodeproj`. Use your own te
 - MeetingIntents.swift opens the store and handles Siri, Spotlight and older stores.
 - Tests contains the original and 1.2 schemas and a standalone test runner. Run `bash apple/Tests/run.sh` from the repository root.
 
-The current target excludes the earlier widget. Its implementation remains in Git history at commit `05f3bc6`.
+The iOS app embeds MeetingsWidget. It reads a title and start and end times from the shared app group. Meeting links stay in the app.

@@ -46,7 +46,7 @@ In **Browse**, choose **Find Events** to search up to 366 days, including the fi
 
 Choose the time zone before setting times. Adjust the end date for overnight events. Daily and weekly series support 2 to 366 occurrences every 1 to 30 days or weeks. For a local series, choose This occurrence, This and following occurrences, or Entire series before editing or deleting. An individually edited event becomes independent. A previously removed occurrence stays excluded.
 
-Use **Show calendars** to limit results to one calendar and **Jump by** to change how Previous and Next work. For accounts that support calendar creation, choose **Create Calendar**, select an account and confirm. Check the account in Calendar before retrying a failed creation. For eligible daily and weekly account series, changes apply to the selected occurrence only. Confirm before saving. Use the system Calendar app to change a whole account series, all-day events, invitations or complex alerts.
+Use **Show calendars** to select one account calendar. Turn on **Also show On This Device events** to include local entries. **Jump by** changes how Previous and Next work. For accounts that support calendar creation, choose **Create Calendar**, select an account and confirm. Check the account in Calendar before retrying a failed creation. For eligible daily and weekly account series, changes apply to the selected occurrence only. Confirm before saving. Use the system Calendar app to change a whole account series, all-day events, invitations or complex alerts.
 
 In **Settings → Calendar**, choose a sort field and direction. Sorting by start groups results under date headings. Other choices sort across the range. In **Event field order**, use Move Up or Move Down to arrange the details read on each row. Title and start always appear. You can hide end times, calendar names, meeting providers or recurrence. The event context menu also offers sorting.
 
@@ -58,6 +58,8 @@ In Settings, choose Reminders to configure the default alert, extra on-device le
 
 In Calendar, use **Manage Local Reminders** to change or remove reminders. To edit a particular occurrence, use Edit Reminders on its calendar row. **View Due Reminders** works even if notification permission is denied. Reminders for an occurrence share one row. Join opens the saved link, Snooze defers it and Dismiss stops further alerts for that occurrence. Reminders expire at the end. Up to 60 future notifications are queued. Reopen the app to schedule later ones.
 
+On iPhone and iPad, select a writable account for a new event. Leave **Send invitations by email** off, then choose **Invite and Track Replies in Calendar**. Add invitees in the Calendar editor. You can explicitly copy selected email addresses for five minutes on this device and paste them into Invitees. Review the list before saving. Cancel to return to the draft without creating the event. Open a saved event to read the responses your provider reports under Participants.
+
 On iPhone, iPad and visionOS, open a saved, supported account event and choose **Edit or Review Invitees in Calendar**. If your provider offers invitees, review the recipients before saving there. For an email copy of a saved timed event, choose or type participant addresses and review them before opening Mail. **Mac recipients can see one another’s addresses.** Other supported platforms use Bcc. Choose Send in Mail only after reviewing the draft. Sending an ICS copy does not track responses.
 
 ## Back up and recover
@@ -65,6 +67,12 @@ On iPhone, iPad and visionOS, open a saved, supported account event and choose *
 In Settings under **Backup and Recovery**, choose **Export Meetings to JSON** for the active library or **Back Up On-Device Events** for local events and reminders. Both files are unencrypted. Recovery adds missing records and keeps existing ones. Neither file includes account calendars, contacts, Trash, favorites or notes.
 
 For one file containing the library with Trash, on-device calendar data, or both, choose **Back Up Selected Data**. A date range includes entire series with at least one overlapping occurrence. In **Recover Apple Backup**, check the counts and choose what to add. Existing IDs stay unchanged. If an occurrence matches a local or readable account event by start time and title or link, recovery skips the entire incoming series. Without calendar access, only local events can be checked. These unencrypted JSON backups are specific to Apple. They exclude favorites and private meeting notes. Mac also offers optional account exports below.
+
+### Choose a library on iPhone or iPad
+
+Open **More → Open On-Device Library** to work with a separate set of meetings, folders, favorites, private notes and Trash. Choose **Return to Synced Library** to switch back. Switching leaves both libraries intact. Siri and Spotlight use the synced library. Both views use the same on-device calendar and reminder settings.
+
+For an Apple or Windows backup, **Recover** adds missing records to the open library. To replace the entire local library, open the on-device library first, then choose **More → Backup and Recovery**. Select the library, the on-device calendar or both. Review the replacement warning. **Replace** removes all selected local records absent from the backup, including events outside a backed-up date range. The app saves a copy under **Pre-Recovery Copies** first. Save that copy privately to Files and use **Recover Apple Backup** to open it. The synced meeting library only allows additive recovery.
 
 ### Recover a Windows backup
 
@@ -81,7 +89,7 @@ Under Backup and Recovery, expand **Export Account Events**. Select a calendar a
 
 ### Review a contact
 
-Use **Review or Edit Contact** in the library toolbar or Mac Contacts menu. Pick sample contacts, then search or sort the selected cards by name, email or email count. Opening a card requires access to that contact. Confirm before opening the native editor. Changes saved there may sync to the original account. The temporary selection clears after closing the editor. If access is unavailable, you can still choose an email address for an invitation.
+Use **Review or Edit Contact** in the library toolbar or Mac Contacts menu. Pick sample contacts, then search or sort the selected cards by name, email or email count. Opening a card requires access to that contact. On iPhone, iPad or Mac, use **Choose and Reorder Fields** to arrange the form. Hidden sections retain unsaved changes. Review the changed fields before confirming **Save Changes**. Changes may sync to the original account. If the app detects that the card changed elsewhere, reopen it before editing again. Use Contacts for notes and photos. The temporary selection clears after closing the editor. If access is unavailable, you can still choose an email address for an invitation.
 
 ### Export selected contacts
 
@@ -100,11 +108,11 @@ Settings works like Windows Preferences. Changes are kept when you choose Done. 
 
 The More button in the meeting list holds every library command, grouped as File, View, Calendar, Contacts, Tools and Help. With a keyboard, press Command-Shift-P for the command palette. Commands that need a selection explain why they are unavailable.
 
-- **Settings > Meeting List** offers clipboard paste for new meetings: manual, ask first, or fill an empty link automatically. iOS may ask for permission to paste. **Confirmations** lets you skip optional prompts or restore them. Changes apply when you choose Apply.
-- **Settings > Reminders** has one Reminder delivery choice: reminder window, notifications, both or neither. The reminder window opens Due Reminders while the app is open. Reminder event scope can cover all supported timed events, including device account calendars for the next 14 days.
-- **Backup and Recovery** can add account calendar occurrences and an address book, with photos, to one combined backup. Recovery can replace the on-device calendar after a confirmation. An undo copy is saved first under Pre-Recovery Copies.
+- **Settings > Meeting List** offers clipboard paste for new meetings: manual, ask first, or fill an empty link automatically. iOS may ask for permission to paste. **Confirmations** lets you skip optional prompts or restore them. Choose Done to keep the changes.
+- **Settings > Reminders** has one Reminder delivery choice: reminder window, notifications, both or neither. The reminder window opens Due Reminders while the app is open. Reminder event scope can cover all supported timed events, including device account calendars for the next 14 days. **Refresh Reminders Now** checks the schedule and announces the notification count or a permission message.
+- **Backup and Recovery** can add account calendar occurrences and an address book, with photos, to one combined backup. Recovery can replace the on-device library, calendar or both after confirmation. An undo copy is saved first under Pre-Recovery Copies.
 - **Review or Edit Contact** can load an address book, then search, sort and order fields.
-- **Invite people like Windows**: in a new event, choose contacts or type addresses under Invite People. With Send invitations by email off, account events save the names in the notes and nothing is sent. Turn it on, enter your email for replies, and choose Save. After a separate confirmation, Mail opens a draft with a standard invitation that recipients can accept or decline. Replies come to your email and do not update the event. Invitations can save details as text without sending anything.
+- **Invite people like Windows**: in a new event, choose contacts or type addresses under Invite People. With Send invitations by email off, account events save the names in the notes and nothing is sent. Turn it on, enter your email for replies, and choose Save. After a separate confirmation, Mail opens a draft with a standard invitation that recipients can accept or decline. Invitees can see one another’s addresses. Replies come to your email and do not update the event. Invitations can save details as text without sending anything.
 - **Help** includes Get Help from Support, Check for Updates and Review Diagnostics Log. The log holds only times, operation names and results.
 - **In place of the Windows tray**, touch and hold the app icon for quick actions: Join Next Meeting (shown with its start time only), Due Reminders, Calendar and New Meeting. The same actions are App Shortcuts for Siri, Spotlight, the Action button and Control Center. For example, say "Join my next meeting in Perspective Meetings."
 - **Next Meeting widget**: add it to the Home Screen or Lock Screen. It shows your next meeting with a reminder and a link, its start time and a Join button. The title is hidden while the device is locked, and no link or passcode is stored in the widget.

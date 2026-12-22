@@ -183,13 +183,15 @@ struct ReminderPlan {
     private(set) var live = [String: Schedule]()
     private(set) var decisions = [String: Decision]()
 
-    init(events: [Schedule], decisions: [String: Decision], now: Date) {
-        for series in events where !series.leads.isEmpty {
+    init(events: [Schedule], decisions: [String: Decision], now: Date, defaults: [Int] = []) {
+        // Defaults supplement an occurrence without changing or invalidating the stored series.
+        let automatic = Set(defaults.filter { (0...10080).contains($0) })
+        for series in events where !series.leads.isEmpty || !automatic.isEmpty {
             for event in series.occurrences() where event.end > now {
                 let key = event.reminderID
                 guard live[key] == nil else { continue }
                 live[key] = event
-                var times = event.leads.map { event.start.addingTimeInterval(-60 * Double($0)) }
+                var times = automatic.union(event.leads).map { event.start.addingTimeInterval(-60 * Double($0)) }
                 if let decision = decisions[key], decision.expires > now {
                     self.decisions[key] = decision
                     guard let wake = decision.snoozeUntil, wake < event.end else { continue }
@@ -337,16 +339,5 @@ enum MeetingDateFormat: String, CaseIterable {
               calendar.component(.hour, from: result) == components.hour,
               calendar.component(.minute, from: result) == components.minute else { return nil }
         return format.day(date, in: zone) == text ? date : result
-    }
-}
-
-extension ReminderPlan {
-    static func applyingDefaults(to events: [Schedule], minutes: [Int]) -> [Schedule] {
-        let defaults = Set(minutes.filter { (0...10080).contains($0) })
-        return events.map { event in
-            var result = event
-            result.additionalLeads = Array(Set(event.additionalLeads ?? []).union(defaults)).sorted()
-            return result
-        }
     }
 }

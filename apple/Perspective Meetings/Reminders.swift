@@ -7,6 +7,8 @@ final class Reminders: NSObject, UNUserNotificationCenterDelegate {
     private let center = UNUserNotificationCenter.current()
     #if !MEETING_TESTS
     private var accounts = [Schedule]()
+    private(set) var lastRefresh: Date?
+    private(set) var deliveryStatus = "Checking notification settings…"
     private var shown = Set<String>()
     private var timer: Timer?
     /// Set when new reminders become due and the person asked for the reminder window.
@@ -69,15 +71,17 @@ final class Reminders: NSObject, UNUserNotificationCenterDelegate {
 
     func plan(at now: Date = Date()) -> ReminderPlan {
         var events = CalendarStore.shared.local
+        var defaults = [Int]()
         #if !MEETING_TESTS
         let prefs = UserDefaults.standard
         if prefs.bool(forKey: "allReminderEvents") {
             let lead = prefs.object(forKey: "lead") as? Int ?? -1
             let extra = (prefs.string(forKey: "extraLeads") ?? "").split(separator: ",").compactMap { Int($0) }
-            events = ReminderPlan.applyingDefaults(to: events + accounts, minutes: [lead >= 0 ? lead : 15] + extra)
+            events += accounts
+            defaults = [lead >= 0 ? lead : 15] + extra
         }
         #endif
-        return ReminderPlan(events: events, decisions: decisions, now: now)
+        return ReminderPlan(events: events, decisions: decisions, now: now, defaults: defaults)
     }
 
     /// The soonest event with a reminder and a valid link that has not ended.
@@ -156,6 +160,7 @@ final class Reminders: NSObject, UNUserNotificationCenterDelegate {
             CalendarStore.shared.notice =
                 "The next 60 notifications are scheduled. Reopen the app to schedule later reminders."
         }
+        var queued = 0
         for alert in wanted {
             guard !Task.isCancelled else { return }
             let content = UNMutableNotificationContent()
@@ -173,8 +178,18 @@ final class Reminders: NSObject, UNUserNotificationCenterDelegate {
             do {
                 try await center.add(
                     UNNotificationRequest(identifier: alert.id, content: content, trigger: trigger))
+                queued += 1
             } catch { CalendarStore.shared.notice = "Couldn’t schedule a reminder. Check notification settings." }
         }
+        #if !MEETING_TESTS
+        guard !Task.isCancelled else { return }
+        lastRefresh = Date()
+        if !notificationsEnabled { deliveryStatus = "Notifications turned off in the app." }
+        else if !allowed { deliveryStatus = "Notifications need permission in Settings." }
+        else if queued != wanted.count { deliveryStatus = "Scheduled \(queued) of \(wanted.count) notifications. Try refreshing again." }
+        else if snapshot.upcoming.count > queued { deliveryStatus = "Next \(queued) notifications scheduled. Refresh later to queue more." }
+        else { deliveryStatus = "\(queued) upcoming notifications scheduled." }
+        #endif
     }
 
     nonisolated func userNotificationCenter(
@@ -210,6 +225,10 @@ final class Reminders: NSObject, UNUserNotificationCenterDelegate {
                 CalendarStore.shared.notice = "Snooze must end before the event ends."
             }
         case "dismiss": resolve(event)
+        case UNNotificationDefaultActionIdentifier:
+            #if os(iOS) && !MEETING_TESTS
+            MeetingNavigation.shared.requestedScreen = .due
+            #endif
         default: break
         }
     }

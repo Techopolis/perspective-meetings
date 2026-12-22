@@ -2,6 +2,9 @@ import SwiftUI
 import SwiftData
 
 struct ContentView: View {
+    var offline = false
+    var switchLibrary: (() -> Void)?
+
     @Environment(\.modelContext) private var context
     @Environment(\.scenePhase) private var phase
     @Query private var items: [Item]
@@ -9,6 +12,7 @@ struct ContentView: View {
     private var folders: [Folder] { allFolders.filter { !$0.isSystemFolder && $0.folderID != nil } }
     private var active: [Item] { items.filter { !$0.inTrash } }
     @State private var settings = false
+    @State private var requestedSettings: SettingsPage?
     @State private var exportContacts = false
     @State private var reviewContact = false
     @State private var reminderPage: ReminderPage?
@@ -43,8 +47,18 @@ struct ContentView: View {
     @State private var showRecovery = false
     @State private var olderMeetings: [OlderMeeting] = []
     @State private var showTrash = false
-    @SceneStorage("all") private var showAll = false
-    @SceneStorage("favorites") private var favorites = false
+    @SceneStorage("all") private var syncedAll = false
+    @State private var localAll = false
+    private var showAll: Bool {
+        get { offline ? localAll : syncedAll }
+        nonmutating set { if offline { localAll = newValue } else { syncedAll = newValue } }
+    }
+    @SceneStorage("favorites") private var syncedFavorites = false
+    @State private var localFavorites = false
+    private var favorites: Bool {
+        get { offline ? localFavorites : syncedFavorites }
+        nonmutating set { if offline { localFavorites = newValue } else { syncedFavorites = newValue } }
+    }
     @SceneStorage("folder") private var storedFolder = ""
     @SceneStorage("meeting") private var storedMeeting = ""
     @State private var query = ""
@@ -53,7 +67,7 @@ struct ContentView: View {
     @AppStorage("counts") private var counts = true
     @AppStorage("alphabetical") private var alphabetical = false
     private var searching: Bool { !query.searchKey.isEmpty }
-    private var details: PersonalDetails { .shared }
+    private var details: PersonalDetails { offline ? .offline : .shared }
     @State private var preferredColumn: NavigationSplitViewColumn = .sidebar
     @State private var currentID: UUID?
     @State private var selection: Item?
@@ -183,6 +197,7 @@ struct ContentView: View {
         }
 #else
         .sheet(isPresented: $settings) { Preferences() }
+        .sheet(item: $requestedSettings) { page in Preferences(initialPage: page) }
         .sheet(isPresented: $showLog) { DiagnosticsReview(file: diagnosticsLog) }
         .onChange(of: Reminders.shared.presentDue, initial: true) {
             if Reminders.shared.presentDue {
@@ -195,7 +210,7 @@ struct ContentView: View {
 #if os(macOS)
             Button("Keyboard Shortcuts") { settingsPage = .help; openSettings() }
 #else
-            Button("Keyboard Shortcuts") { settings = true }
+            Button("Keyboard Shortcuts") { requestedSettings = .help }
 #endif
             Button("Close", role: .cancel) {}
         } message: { Text(contextHelp ?? "") }
@@ -329,17 +344,21 @@ struct ContentView: View {
                 Button("OK") {}
             } message: { Text(error ?? "") }
         .onAppear {
+            guard !offline else { return }
             if let id = UUID(uuidString: storedFolder), !tree.ancestors(id).isEmpty { currentID = id }
             if let id = UUID(uuidString: storedMeeting), let item = active.first(where: { $0.meetingID == id }) {
                 selection = item
             }
         }
-        .onChange(of: currentID) { storedFolder = currentID?.uuidString ?? "" }
+        .onChange(of: currentID) { if !offline { storedFolder = currentID?.uuidString ?? "" } }
         .onChange(of: selection) { old, new in
-            storedMeeting = new?.meetingID?.uuidString ?? ""
+            if !offline { storedMeeting = new?.meetingID?.uuidString ?? "" }
             if new == nil { focus = old?.meetingID }
         }
-        .onChange(of: searchSnapshot, initial: true) { MeetingIndex.update() }
+        .onChange(of: searchSnapshot, initial: true) {
+            if !offline { MeetingIndex.update() }
+            if let selection, !items.contains(selection) { self.selection = nil }
+        }
         .onChange(of: MeetingNavigation.shared.requestedID, initial: true) { openRequestedMeeting() }
         .onChange(of: MeetingNavigation.shared.requestedScreen, initial: true) { openRequestedScreen() }
         .onChange(of: phase) {
@@ -372,6 +391,10 @@ struct ContentView: View {
 
     private func openRequestedMeeting() {
         guard phase == .active, let id = MeetingNavigation.shared.requestedID else { return }
+        if offline {
+            error = "This result belongs to the synced library. Return to that library to view the meeting."
+            return
+        }
         MeetingNavigation.shared.requestedID = nil
         do {
             let item = try MeetingStore.item(for: id, in: context)
@@ -389,6 +412,13 @@ struct ContentView: View {
     private var sidebar: some View {
         List(selection: $selection) {
             let totals = counts ? folderCounts : [:]
+            if offline {
+                Section("On-Device Library") {
+                    Button("Return to Synced Library") { switchLibrary?() }
+                    Text("Meetings stay on this device. Both libraries use the same calendar and reminders. Siri and Spotlight use the synced library.")
+                        .font(.footnote)
+                }
+            }
             if !searching && (showAll || favorites) {
                 Button("Back to Meetings") { showAll = false; favorites = false; selection = nil }
             } else if !searching && current == nil {
@@ -471,7 +501,7 @@ struct ContentView: View {
             if !searching && !favorites && current == nil && !showAll && items.contains(where: { $0.inTrash }) {
                 Button { showTrash = true } label: { Label("Trash", systemImage: "trash") }
             }
-            if !searching && !favorites && current == nil && !showAll, let source = OlderMeeting.source {
+            if !offline && !searching && !favorites && current == nil && !showAll, let source = OlderMeeting.source {
                 Button("Recover Older Meetings") {
                     do {
                         olderMeetings = try OlderMeeting.read(from: source)
@@ -711,7 +741,7 @@ private extension ContentView {
             LibraryAction(.releases) { if OptionalPrompt.releases.skip { openProject(.releases) } else { website = .releases } }
         ]
         for command in MeetingCommand.allCases where command.opensSettings {
-            actions.append(LibraryAction(command) { settings = true })
+            actions.append(LibraryAction(command) { requestedSettings = command.page })
         }
         if let current {
             actions += folderActions(current)
@@ -730,12 +760,15 @@ private extension ContentView {
         }
         if let selection, visibleItems.contains(selection) { actions += meetingActions(selection) }
         let saved = SavedMeetingChoice.list(items, tree: tree,
-            favorite: { PersonalDetails.shared.record($0).favorite }, failure: { error = $0 })
+            favorite: { details.record($0).favorite }, failure: { error = $0 })
         return LibraryCommands(actions: actions, saved: saved.filter { $0.join != nil })
     }
 
     private var moreMenu: some View {
         Menu {
+            if switchLibrary != nil {
+                Button(offline ? "Return to Synced Library" : "Open On-Device Library") { switchLibrary?() }
+            }
             let library = commands
             let groups = [MeetingCommand.Group.file, .edit, .view, .meeting, .folder, .calendar, .contacts, .tools, .help]
                 .filter { group in MeetingCommand.allCases.contains { $0.binding.group == group && library.action($0) != nil } }
@@ -853,7 +886,7 @@ private extension ContentView {
         }
         if let selection, visibleItems.contains(selection) { actions += meetingActions(selection) }
         let saved = SavedMeetingChoice.list(items, tree: tree,
-            favorite: { PersonalDetails.shared.record($0).favorite }, failure: { error = $0 })
+            favorite: { details.record($0).favorite }, failure: { error = $0 })
         return LibraryCommands(actions: actions, saved: saved.filter { $0.join != nil })
     }
 

@@ -19,7 +19,7 @@ import SwiftUI
 
         var body: some View {
             Section("Invite People") {
-                if let event = row.event, event.calendar?.allowsContentModifications == true && !event.hasAttendees
+                if let event = row.event, event.calendar?.allowsContentModifications == true
                 {
                     Button("Edit or Review Invitees in Calendar…") { reviewCalendar = true }
                         .alert("Open the saved event in Calendar?", isPresented: $reviewCalendar) {
@@ -49,7 +49,7 @@ import SwiftUI
             }
             .sheet(isPresented: $picking) {
                 EmailPicker { email in
-                    if let email, !addresses.contains(where: { $0.caseInsensitiveCompare(email) == .orderedSame })
+                    if let email, InvitationAddress.valid(email), !addresses.contains(where: { $0.caseInsensitiveCompare(email) == .orderedSame })
                     {
                         addresses.append(email)
                     }
@@ -140,7 +140,7 @@ import SwiftUI
         }
     }
 
-    private struct CalendarInvitation: UIViewControllerRepresentable {
+    struct CalendarInvitation: UIViewControllerRepresentable {
         let event: EKEvent
         let close: () -> Void
         func makeCoordinator() -> Coordinator { Coordinator(close) }
@@ -337,7 +337,7 @@ struct EventRecipientNotes: View {
     #endif
 
     private func add(_ email: String, name: String) {
-        guard !recipients.contains(where: { $0.caseInsensitiveCompare(email) == .orderedSame || $0.lowercased().hasSuffix("<" + email.lowercased() + ">") }) else { return }
+        guard InvitationAddress.valid(email), !recipients.contains(where: { $0.caseInsensitiveCompare(email) == .orderedSame || $0.lowercased().hasSuffix("<" + email.lowercased() + ">") }) else { return }
         recipients.append(name.isEmpty ? email : name + " <" + email + ">")
     }
 

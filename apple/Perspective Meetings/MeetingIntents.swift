@@ -61,6 +61,22 @@ enum MeetingStore {
         }
     }()
 
+    #if os(iOS) && !MEETING_TESTS
+    // The synced container remains the only source for Siri and Spotlight.
+    private static var offline: ModelContainer?
+    static func localLibrary() throws -> ModelContainer {
+        if let offline { return offline }
+        try FileManager.default.createDirectory(at: MeetingFiles.directory, withIntermediateDirectories: true)
+        let config = ModelConfiguration(url: MeetingFiles.directory.appending(path: "OfflineMeetings.store"),
+                                        cloudKitDatabase: .none)
+        let store = try ModelContainer(for: Item.self, Folder.self, configurations: config)
+        offline = store
+        return store
+    }
+
+    static func isOffline(_ store: ModelContainer) -> Bool { offline === store }
+    #endif
+
     static func entities() throws -> [MeetingEntity] {
         try entities(in: container.mainContext)
     }

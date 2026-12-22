@@ -3,6 +3,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 #if os(iOS) || os(visionOS)
 import MessageUI
+import EventKitUI
 #endif
 
 struct CalendarView: View {
@@ -24,6 +25,7 @@ struct CalendarView: View {
     @State private var period = Period.agenda
     @State private var jump = "View"
     @State private var source = "all"
+    @State private var includeLocal = false
     @Environment(\.openURL) private var openURL
     @AppStorage("showCalendarSource") private var showSource = true
     @AppStorage("showCalendarProvider") private var showProvider = true
@@ -103,6 +105,9 @@ struct CalendarView: View {
                     }
                 }
             }
+            if source != "all" && source != "local" {
+                Toggle("Also show On This Device events", isOn: $includeLocal)
+            }
             if listing == .calendar {
                 Picker("Jump by", selection: $jump) {
                     ForEach(["View", "Day", "Week", "Month", "Year"], id: \.self) { Text($0) }
@@ -159,6 +164,7 @@ struct CalendarView: View {
         let key = query.searchKey
         let filtered = rows.filter { row in
             let matchesSource = source == "all" || (row.event?.calendar?.calendarIdentifier ?? "local") == source
+                || (includeLocal && row.event == nil)
             return matchesSource && row.matches(key)
         }
         let listed = listing.filter(filtered, seriesID: \.seriesID)
@@ -454,6 +460,9 @@ struct EventEditor: View {
     @State private var composer = InvitationComposer()
     #else
     @State private var inviteMail: Schedule?
+    @State private var calendarDraft: EKEvent?
+    @State private var confirmCalendarInvite = false
+    @State private var showCalendarDraft = false
     #endif
     private var sendsInvitations: Bool { creating && invite && !recipients.isEmpty }
     private var changed: Bool { value != original || destination != initialDestination || !recipients.isEmpty }
@@ -490,6 +499,14 @@ struct EventEditor: View {
                 }
                 if creating {
                     EventRecipientNotes(recipients: $recipients, invite: $invite, accountCalendar: !destination.isEmpty)
+                    #if os(iOS)
+                    if !destination.isEmpty && !invite {
+                        Section("Calendar invitations") {
+                            Button("Invite and Track Replies in Calendar…") { confirmCalendarInvite = true }
+                            Text("Review this draft in Calendar and add invitees there. Supported accounts track replies. Selected addresses are never added automatically or saved in notes by this option.")
+                        }
+                    }
+                    #endif
                 }
                 if let account = row.event {
                     if let location = account.location, !location.isEmpty {
@@ -502,7 +519,9 @@ struct EventEditor: View {
                         Section("Participants") {
                             ForEach(attendees.indices, id: \.self) { index in
                                 let person = attendees[index]
-                                Text(verbatim: person.name ?? person.url.absoluteString)
+                                LabeledContent(person.name ?? person.url.absoluteString,
+                                               value: Self.response(person.participantStatus))
+                                    .accessibilityElement(children: .combine)
                             }
                         }
                     }
@@ -527,7 +546,9 @@ struct EventEditor: View {
                 if creating || row.editable {
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Save") {
-                            if sendsInvitations {
+                            if creating && invite && recipients.isEmpty {
+                                error = "Add an email recipient or turn off email invitations."
+                            } else if sendsInvitations {
                                 // Invitations always need their own confirmation, like Windows.
                                 if InvitationAddress.valid(replyAddress.trimmed) { confirmingInvite = true }
                                 else { error = "Enter your email address for replies before sending invitations." }
@@ -565,6 +586,25 @@ struct EventEditor: View {
             Text("Invitees: \(recipients.joined(separator: ", ")). They will see the title, times, meeting link and each other’s addresses. Replies go to \(replyAddress.trimmed). Mail opens a draft for you to review and send." + (destination.isEmpty ? "" : " The event is also saved to the account calendar."))
         }
         #if !os(macOS)
+        .alert("Review this event in Calendar?", isPresented: $confirmCalendarInvite) {
+            Button("Open Calendar Draft") { prepareCalendarInvitation(copy: false) }
+            if !recipients.isEmpty {
+                Button("Copy Addresses and Open Draft") { prepareCalendarInvitation(copy: true) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Add invitees in Calendar before saving. Saving can share the title, times and link with invitees and people with calendar access. Cancel there to return without saving." +
+                (recipients.isEmpty ? "" : " You can copy these addresses for five minutes and paste them in Invitees. Other apps on this device may read them. " + recipients.joined(separator: ", ")))
+        }
+        .sheet(isPresented: $showCalendarDraft, onDismiss: { calendarDraft = nil }) {
+            if let event = calendarDraft {
+                CalendarInvitation(event: event) {
+                    saved(event.startDate ?? value.start)
+                    Reminders.shared.update()
+                    dismiss()
+                }
+            }
+        }
         .sheet(item: $inviteMail, onDismiss: { dismiss() }) { event in
             MailInvitation(event: event, addresses: recipients, organizer: replyAddress.trimmed) { failure in
                 inviteMail = nil
@@ -604,6 +644,42 @@ struct EventEditor: View {
             Text(error ?? "")
         }
     }
+
+    private static func response(_ status: EKParticipantStatus) -> String {
+        switch status {
+        case .accepted: "Accepted"
+        case .declined: "Declined"
+        case .tentative: "Tentative"
+        case .pending: "Awaiting reply"
+        case .delegated: "Delegated"
+        case .completed: "Completed"
+        case .inProcess: "In progress"
+        default: "Response unavailable"
+        }
+    }
+
+    #if !os(macOS)
+    private func prepareCalendarInvitation(copy: Bool) {
+        do {
+            var draft = value
+            draft.title = draft.title.trimmed
+            draft.link = draft.link.trimmed
+            if draft.zone.isEmpty { draft.zone = TimeZone.current.identifier }
+            let addresses = recipients.map { InvitationAddress($0).email }
+            guard addresses.allSatisfy(InvitationAddress.valid),
+                  let event = try store.save(draft, original: nil, destination: destination,
+                                             prepareForCalendar: true) else { throw CalendarStore.Failure.invalid }
+            #if os(iOS)
+            if copy && !addresses.isEmpty {
+                UIPasteboard.general.setItems([[UTType.plainText.identifier: addresses.joined(separator: ", ")]],
+                    options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(300)])
+            }
+            #endif
+            calendarDraft = event
+            showCalendarDraft = true
+        } catch { self.error = error.localizedDescription }
+    }
+    #endif
 
     private func save(inviting: Bool = false) {
         do {

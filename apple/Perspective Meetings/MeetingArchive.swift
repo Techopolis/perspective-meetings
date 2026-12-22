@@ -135,10 +135,14 @@ struct MeetingArchive: Codable, Sendable {
     }
 }
 
-#if LOCAL_MEETINGS || MEETING_TESTS
+#if LOCAL_MEETINGS || MEETING_TESTS || os(iOS)
 extension MeetingArchive {
     // A separate context makes the delete and insert one save, without pending UI edits.
     @MainActor func replaceLocal(in container: ModelContainer, trashed: Set<UUID>) throws {
+        #if os(iOS) && !MEETING_TESTS && !LOCAL_MEETINGS
+        guard MeetingStore.isOffline(container) else { throw Failure.conflict }
+        #endif
+        guard !container.mainContext.hasChanges else { throw Failure.conflict }
         let archive = try validated()
         guard trashed.isSubset(of: Set(archive.meetings.map(\.id))) else { throw Failure.invalid }
         let context = ModelContext(container)

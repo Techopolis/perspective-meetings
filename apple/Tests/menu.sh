@@ -13,7 +13,7 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 </dict></plist>
 PLIST
 xcrun swiftc -D MEETING_TESTS Tests/TestSystem.swift \
-    "Perspective Meetings/"{Item,Folder,MeetingArchive,MeetingIntents,Schedule,MeetingCommand,LibraryActions}.swift \
+    "Perspective Meetings/"{Item,Folder,MeetingArchive,MeetingIntents,MeetingScreen,Schedule,MeetingCommand,LibraryActions}.swift \
     Tests/MenuChecks.swift -o "$app/Contents/MacOS/MenuChecks"
 open -n -W --stdout "$scratch/result" --stderr "$scratch/errors" "$app"
 cat "$scratch/result"

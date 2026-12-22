@@ -228,10 +228,14 @@ final class CalendarStore {
         return result
     }
 
-    func save(
+    @discardableResult func save(
         _ value: Schedule, original: CalendarEntry?, destination: String,
-        scope: Schedule.Scope = .series, recipientNotes: [String] = []
-    ) throws {
+        scope: Schedule.Scope = .series, recipientNotes: [String] = [],
+        prepareForCalendar: Bool = false
+    ) throws -> EKEvent? {
+        if prepareForCalendar && (destination.isEmpty || original != nil || !recipientNotes.isEmpty) {
+            throw Failure.invalid
+        }
         guard value.valid, value.link.isEmpty || Item.validatedURL(value.link) != nil else {
             throw Failure.invalid
         }
@@ -285,7 +289,7 @@ final class CalendarStore {
         if destination.isEmpty {
             try persist(remaining + [replacement])
             if !value.leads.isEmpty { Reminders.shared.authorize() }
-            return
+            return nil
         }
         guard let calendar = writable.first(where: { $0.calendarIdentifier == destination }) else {
             throw Failure.unavailable
@@ -315,9 +319,12 @@ final class CalendarStore {
                     recurrenceWith: value.frequency == .daily ? .daily : .weekly,
                     interval: value.repeatInterval ?? 1, end: EKRecurrenceEnd(occurrenceCount: value.count)))
         }
+        // For a provider invitation the system editor owns the only save, including cancellation.
+        if prepareForCalendar { return event }
         do { try kit.save(event, span: .thisEvent) } catch {
             event.rollback()
             throw error
         }
+        return nil
     }
 }

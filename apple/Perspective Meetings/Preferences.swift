@@ -10,10 +10,26 @@ struct Preferences: View {
         @State private var accepted = false
     #else
         @State private var selection: SettingsPage?
+        var initialPage: SettingsPage? = nil
         @State private var discard = false
     #endif
     @State private var saved = PreferenceSnapshot()
-    var body: some View {
+
+    @ViewBuilder private var pages: some View {
+        #if !os(macOS)
+        if let initialPage {
+            NavigationStack {
+                SettingsDetail(page: initialPage)
+                    .navigationTitle(initialPage.title)
+                    .toolbar { closeButtons }
+            }
+        } else { allPages }
+        #else
+        allPages
+        #endif
+    }
+
+    private var allPages: some View {
         NavigationSplitView {
             #if os(macOS)
                 List(SettingsPage.allCases, selection: selection) { page in
@@ -36,6 +52,10 @@ struct Preferences: View {
             #endif
         }
         .navigationSplitViewStyle(.balanced)
+    }
+
+    var body: some View {
+        pages
         #if os(macOS)
             .frame(minWidth: 675, idealWidth: 760, minHeight: 420, idealHeight: 500)
             // Like Windows Preferences: OK keeps changes, Cancel or closing the window restores them.
@@ -67,6 +87,9 @@ struct Preferences: View {
         .confirmationDialog("Discard your settings changes?", isPresented: $discard, titleVisibility: .visible) {
             Button("Discard Changes", role: .destructive) {
                 saved.restore()
+                #if os(iOS)
+                BackgroundRefresh.schedule()
+                #endif
                 dismiss()
             }
             Button("Keep Editing", role: .cancel) {}
@@ -84,7 +107,12 @@ struct Preferences: View {
             }
         }
         ToolbarItem(placement: .confirmationAction) {
-            Button("Done") { dismiss() }
+            Button("Done") {
+                #if os(iOS)
+                BackgroundRefresh.schedule()
+                #endif
+                dismiss()
+            }
         }
     }
     #endif
@@ -212,7 +240,7 @@ private struct SettingsDetail: View {
                     }
                     #if os(iOS)
                     Toggle("Refresh reminders in the background", isOn: $backgroundRefresh)
-                    Text("Like starting the Windows app at sign-in, this keeps account event reminders current without opening the app. iOS decides when it runs, and Background App Refresh must be on in iOS Settings.")
+                    ReminderRefreshStatus(enabled: backgroundRefresh)
                     #endif
                     Toggle("Show due reminders in the meeting list", isOn: $showDue)
                     TestNotificationButton()
@@ -244,6 +272,9 @@ private struct SettingsDetail: View {
                         "Keep backups private. Recover adds missing records. Replace overwrites only the selected local data. Meeting transfer excludes Trash."
                     )
                 case .whatsNew:
+                    #if os(iOS)
+                    Text("Open a separate on-device meeting library from More. Review contact edits, see Calendar replies, and check notification scheduling in Reminders. Add the Next Meeting widget for quick access.")
+                    #endif
                     Text(
                         "Search by folder path or provider. Mark favorites and keep private notes on this device. Find events by date range, browse recurring series and export a saved meeting as ICS. Customize event fields in Calendar settings. Recover local Windows backups or export selected contacts under Backup and Recovery."
                     )
@@ -261,8 +292,12 @@ private struct SettingsDetail: View {
                         )
                     #else
                         Text(
-                            "Command–N adds a meeting. Shift–Command–N creates a folder. Command–K opens Calendar. Open details before joining, or use the Join Meeting action on a row."
+                            "Press Command–Shift–P for the command palette. Open details before joining, or use the Join Meeting action on a row."
                         )
+                        ForEach(MeetingCommand.allCases.filter { $0 != .newWindow }) { command in
+                            LabeledContent(command.rawValue, value: command.shortcut)
+                                .accessibilityElement(children: .combine)
+                        }
                     #endif
                     Text(
                         "For accessibility reports, include your platform, input method, steps and what you heard. Omit private links and personal information."
@@ -575,3 +610,38 @@ struct ConfirmationOptions: View {
         }
     }
 }
+
+#if os(iOS)
+private struct ReminderRefreshStatus: View {
+    let enabled: Bool
+    @Environment(\.scenePhase) private var phase
+    @State private var refreshing = false
+    @State private var available = UIApplication.shared.backgroundRefreshStatus == .available
+    private let reminders = Reminders.shared
+
+    var body: some View {
+        Text("iOS decides when background refresh runs. Opening the app also refreshes reminders.")
+        if enabled && !available {
+            Text("Background App Refresh is unavailable. Check iOS Settings and Low Power Mode.")
+            if let url = URL(string: UIApplication.openSettingsURLString) {
+                Link("Open App Settings", destination: url)
+            }
+        }
+        if let date = reminders.lastRefresh {
+            LabeledContent("Last reminder check", value: date.formatted(date: .abbreviated, time: .standard))
+                .accessibilityElement(children: .combine)
+        }
+        Text(reminders.deliveryStatus)
+        Button(refreshing ? "Refreshing…" : "Refresh Reminders Now") {
+            refreshing = true
+            Task {
+                await reminders.refreshNow()
+                refreshing = false
+                AccessibilityNotification.Announcement(reminders.deliveryStatus).post()
+            }
+        }
+        .disabled(refreshing)
+        .onChange(of: phase) { available = UIApplication.shared.backgroundRefreshStatus == .available }
+    }
+}
+#endif

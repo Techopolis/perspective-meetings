@@ -79,10 +79,19 @@ import Testing
 @Test func automaticRemindersPreserveExplicitLeads() {
     let now = Date()
     let event = Schedule(title: "Test", start: now.addingTimeInterval(600), end: now.addingTimeInterval(3600), zone: "UTC", lead: 5)
-    let events = ReminderPlan.applyingDefaults(to: [event], minutes: [15, 5, 15, -1, 10081])
-    #expect(events[0].leads == [15, 5])
     #expect(event.leads == [5])
-    let plan = ReminderPlan(events: events, decisions: [:], now: now)
+    let plan = ReminderPlan(events: [event], decisions: [:], now: now, defaults: [15, 5, 15, -1, 10081])
     #expect(plan.due.count == 1)
     #expect(plan.upcoming.count == 1)
+}
+
+@Test func automaticAndExplicitRemindersDoNotInvalidateSeries() {
+    let now = Date()
+    let event = Schedule(title: "Standup", start: now.addingTimeInterval(7200),
+                         end: now.addingTimeInterval(10800), zone: "UTC", lead: 0,
+                         additionalLeads: Array(1...16))
+    let plan = ReminderPlan(events: [event], decisions: [:], now: now, defaults: Array(16...32))
+    #expect(plan.live[event.reminderID] == event)
+    #expect(plan.upcoming.count == 33)
+    #expect(Set(plan.upcoming.map(\.id)).count == 33)
 }

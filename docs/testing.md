@@ -48,3 +48,21 @@ Use a disposable profile and synthetic data. Build the isolated Mac edition with
 - Back up a synthetic address book including a photo and custom labels. Compare the extracted vCard with the source and document omitted fields. Export account occurrences, inspect dates and participants and confirm no account writes. Damage one component and confirm rejection.
 - Replace one local component, then restore the previous copy. Check a failed save leaves the original intact. Verify library replacement is unavailable in the CloudKit build.
 - Verify screen reader labels, order, focus return and error announcements in each workflow. For invitation tests, review the handoff using controlled addresses and cancel before sending unless delivery is explicitly authorized.
+
+## iOS 2.0 library isolation
+
+Use a disposable, signed-out iPhone simulator with the standard simulator build installed. The UI test creates a fictional folder, switches libraries twice and checks the backup screen in both libraries. It leaves the folder in the simulator's on-device library. XcodeGen generates a separate UI test project. From the repository root, set SIMULATOR_ID to the disposable simulator’s ID and run the following commands.
+
+```sh
+scratch=$(mktemp -d)
+cp -R apple/Tests/LibraryUI "$scratch/"
+cd "$scratch/LibraryUI"
+xcodegen generate
+xcodebuild test -project Checks.xcodeproj -scheme Checks \
+  -destination "platform=iOS Simulator,id=${SIMULATOR_ID:?Use a disposable simulator}" \
+  -parallel-testing-enabled NO
+```
+
+For a hands-on check, use a fictional Windows ZIP. Review the counts, cancel, reopen and choose Recover twice. Expect no duplicate meetings. On the synced side, verify that no library replacement control appears. In a disposable on-device library, confirm that replacing the library and calendar saves an undo copy, includes Trash and leaves synced meetings untouched. Both libraries share one on-device calendar. Never replace a calendar containing real events for this check.
+
+With VoiceOver, check the new contact field order, the review of hidden changes, Calendar participant responses and the announcement after Refresh Reminders Now. Cancel the Calendar invitation draft and check that no event or invitation was created. Test live invitation delivery only with consent and dedicated test accounts.

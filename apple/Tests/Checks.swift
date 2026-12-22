@@ -262,9 +262,35 @@ extension Checks {
         damaged["contacts"] = part
         let bad = try JSONSerialization.data(withJSONObject: damaged)
         precondition((try? CombinedExport.unpack(bad)) == nil)
+        let previous = AppleBackup(id: UUID(), backupVersion: 1, library: copy.library,
+            trashed: copy.trashed, calendar: CalendarBackup(calendarVersion: 1, events: [
+                Schedule(title: "Previous", start: Date(), end: Date().addingTimeInterval(600), zone: "UTC")
+            ]))
+        var writes = [[Schedule]]()
+        do {
+            try copy.replace(previous: previous, writeCalendar: { writes.append($0) },
+                writeLibrary: { _, _ in throw MeetingArchive.Failure.conflict })
+            preconditionFailure("Expected a failed library commit")
+        } catch MeetingArchive.Failure.conflict {}
+        precondition(writes == [[], previous.calendar!.events])
+        do {
+            try copy.replace(previous: previous, writeCalendar: { _ in throw MeetingArchive.Failure.invalid },
+                writeLibrary: { _, _ in preconditionFailure("Calendar failure must leave the library alone") })
+        } catch MeetingArchive.Failure.invalid {}
+        print("Combined replacement rolls back the calendar on a failed library write")
         let stale = Item(name: "Replace me", link: "https://example.invalid/old")
         target.mainContext.insert(stale)
+        do {
+            try copy.library!.replaceLocal(in: target, trashed: copy.trashed)
+            preconditionFailure("Replacement must not overwrite unsaved edits")
+        } catch MeetingArchive.Failure.conflict {}
         try target.mainContext.save()
+        do {
+            try copy.library!.replaceLocal(in: target, trashed: [UUID()])
+            preconditionFailure("Invalid Trash references must abort replacement")
+        } catch MeetingArchive.Failure.invalid {}
+        let intact = try ModelContext(target).fetch(FetchDescriptor<Item>())
+        precondition(intact.contains { $0.title == "Replace me" })
         try copy.library!.replaceLocal(in: target, trashed: copy.trashed)
         let after = try ModelContext(target).fetch(FetchDescriptor<Item>())
         precondition(after.count == 2 && after.filter(\.inTrash).count == 1 && !after.contains { $0.title == "Replace me" })
@@ -310,6 +336,17 @@ extension Checks {
         let partial = try draft.birthdayComponents()
         precondition(partial?.year == nil && partial?.month == 4)
         precondition(!ContactDraft(card).sameContent(as: original))
+        let postal = CNMutablePostalAddress()
+        postal.city = "London"
+        postal.subLocality = "Westminster"
+        postal.isoCountryCode = "GB"
+        card.postalAddresses = [CNLabeledValue(label: "Temporary", value: postal)]
+        var cityEdit = ContactDraft(card)
+        cityEdit.addresses[0].city = "Manchester"
+        try cityEdit.apply(to: card)
+        precondition(card.postalAddresses[0].value.subLocality == "Westminster")
+        precondition(card.postalAddresses[0].value.isoCountryCode == "GB")
+        precondition(card.postalAddresses[0].value.city == "Manchester")
         print("Contact editing keeps photos and unchanged entries, maps labels and rejects bad birthdays")
     }
 }

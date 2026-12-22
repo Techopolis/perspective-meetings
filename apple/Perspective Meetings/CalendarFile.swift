@@ -61,6 +61,8 @@ enum CalendarFile {
             value.filter { $0 != "\"" && !$0.isNewline }
         }
         let host = InvitationAddress(organizer)
+        guard InvitationAddress.valid(host.email),
+              attendees.allSatisfy({ InvitationAddress.valid(InvitationAddress($0).email) }) else { return Data() }
         var lines = [
             "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Techopolis//Perspective Meetings//EN", "METHOD:REQUEST",
             "BEGIN:VEVENT", "UID:\(event.id)-\(Int(event.start.timeIntervalSince1970))@perspective",
@@ -207,6 +209,9 @@ struct InvitationAddress: Equatable {
     static func valid(_ value: String) -> Bool {
         let pieces = value.split(separator: "@", omittingEmptySubsequences: false)
         return pieces.count == 2 && pieces.allSatisfy { !$0.isEmpty }
-            && !value.contains { $0.isWhitespace || ",;<>\"".contains($0) }
+            && value.utf8.count <= 254
+            && value.rangeOfCharacter(from: .controlCharacters) == nil
+            && !value.contains { $0.isWhitespace || ",;<>\"?&#:\\".contains($0) }
+            && value.range(of: "%[0-9a-fA-F]{2}", options: .regularExpression) == nil
     }
 }

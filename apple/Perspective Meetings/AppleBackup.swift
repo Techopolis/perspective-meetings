@@ -32,6 +32,35 @@ struct AppleBackup: Codable, Identifiable {
             calendar: events.map { CalendarBackup.snapshot($0, during: range) })
     }
 
+    enum ReplacementFailure: LocalizedError {
+        case rollback
+        var errorDescription: String? {
+            "The library was not replaced. The calendar could not be rolled back. Recover the previous calendar from Pre-Recovery Copies."
+        }
+    }
+
+    // The caller writes and verifies the undo copy first. Keep both commits synchronous so
+    // no reminder refresh can observe an intermediate calendar if the library save fails.
+    @MainActor func replace(previous: AppleBackup, writeCalendar: ([Schedule]) throws -> Void,
+                            writeLibrary: (MeetingArchive, Set<UUID>) throws -> Void) throws {
+        guard previous.library != nil || previous.calendar != nil,
+              previous.library == nil || library != nil,
+              previous.calendar == nil || calendar != nil else { throw MeetingArchive.Failure.invalid }
+        if previous.calendar != nil, let calendar {
+            _ = try calendar.additions(to: [])
+            try writeCalendar(calendar.events)
+        }
+        do {
+            if previous.library != nil, let library { try writeLibrary(library, trashed) }
+        } catch {
+            if let old = previous.calendar {
+                do { try writeCalendar(old.events) }
+                catch { throw ReplacementFailure.rollback }
+            }
+            throw error
+        }
+    }
+
     static func readMacBackup(_ data: Data) throws -> Self {
         if data.count <= MeetingArchive.limit {
             if let archive = try? decode(data) { return archive }
@@ -92,6 +121,9 @@ struct AppleBackup: Codable, Identifiable {
 
         var body: some View {
             Section("Selective Apple backup") {
+                #if os(iOS)
+                Text(allowsLibraryReplacement ? "Using the on-device meeting library. Replacement affects only this library." : "Using the synced library. For a separate full restore, open More → Open On-Device Library first.")
+                #endif
                 Toggle("Meetings, folders and Trash", isOn: $includeLibrary)
                 Toggle("On-device events and reminders", isOn: $includeCalendar)
                 Toggle("Account calendar occurrences", isOn: $includeAccounts)
@@ -197,7 +229,7 @@ struct AppleBackup: Codable, Identifiable {
                 }
             }
             .sheet(item: $preview) { archive in
-                BackupReview(archive: archive, windowsZone: reviewedZone) { library, events, replace in
+                BackupReview(archive: archive, windowsZone: reviewedZone, localLibrary: allowsLibraryReplacement) { library, events, replace in
                     preview = nil
                     if replace {
                         replaceLocal(archive, library: library, events: events)
@@ -265,9 +297,21 @@ struct AppleBackup: Codable, Identifiable {
             } catch { message = error.localizedDescription }
         }
 
+        private var allowsLibraryReplacement: Bool {
+            #if LOCAL_MEETINGS
+            true
+            #elseif os(iOS)
+            MeetingStore.isOffline(context.container)
+            #else
+            false
+            #endif
+        }
+
         private func replaceLocal(_ archive: AppleBackup, library: Bool, events: Bool) {
             do {
-                guard library != events, !context.hasChanges else { throw MeetingArchive.Failure.conflict }
+                guard library || events, !library || allowsLibraryReplacement, !context.hasChanges else {
+                    throw MeetingArchive.Failure.conflict
+                }
                 let before = try AppleBackup.snapshot(context: context, library: library,
                     events: events ? store.local : nil, range: nil)
                 let bytes = try JSONEncoder().encode(before)
@@ -275,19 +319,20 @@ struct AppleBackup: Codable, Identifiable {
                 let folder = MeetingFiles.directory.appending(path: "Pre-Recovery")
                 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
                 let file = folder.appending(path: "Before-\(before.id.uuidString).json")
+                #if os(iOS)
+                try bytes.write(to: file, options: [.atomic, .completeFileProtection])
+                #else
                 try bytes.write(to: file, options: .atomic)
-                if events, let calendar = archive.calendar {
-                    _ = try calendar.additions(to: [])
-                    try store.persist(calendar.events)
-                } else {
-                    #if LOCAL_MEETINGS
-                    guard let records = archive.library else { throw MeetingArchive.Failure.invalid }
-                    try records.replaceLocal(in: context.container, trashed: archive.trashed)
-                    MeetingIndex.update()
+                #endif
+                guard try Data(contentsOf: file) == bytes else { throw CocoaError(.fileWriteUnknown) }
+                try archive.replace(previous: before, writeCalendar: store.persist) { records, trash in
+                    #if LOCAL_MEETINGS || os(iOS)
+                    try records.replaceLocal(in: context.container, trashed: trash)
                     #else
                     throw MeetingArchive.Failure.invalid
                     #endif
                 }
+                if events, store.local.contains(where: { !$0.leads.isEmpty }) { Reminders.shared.authorize() }
                 MacLog.record(.recovery)
                 message = "Replacement complete. Your previous data is in Pre-Recovery Copies as " + file.lastPathComponent
             } catch {
@@ -316,11 +361,16 @@ struct AppleBackup: Codable, Identifiable {
     private struct BackupReview: View {
         let archive: AppleBackup
         let windowsZone: String?
+        let localLibrary: Bool
         let restore: (Bool, Bool, Bool) -> Void
         @State private var replacing = false
         @Environment(\.dismiss) private var dismiss
         @State private var meetings = false
         @State private var events = false
+        private var replacementTitle: String {
+            if meetings && events { return "Replace the on-device library, Trash and calendar?" }
+            return events ? "Replace the entire on-device calendar?" : "Replace all on-device meetings, folders and Trash?"
+        }
         var body: some View {
             NavigationStack {
                 Form {
@@ -344,24 +394,28 @@ struct AppleBackup: Codable, Identifiable {
                             "\(calendar.events.count) local events or series and their reminders", isOn: $events)
                     }
                     if events != meetings {
-                        #if LOCAL_MEETINGS
-                        Button("Replace Selected Local Data…", role: .destructive) { replacing = true }
-                        #else
                         if events {
                             Button("Replace On-Device Calendar…", role: .destructive) { replacing = true }
+                        } else if localLibrary {
+                            Button("Replace On-Device Library…", role: .destructive) { replacing = true }
                         } else {
+                            #if os(iOS)
+                            Text("For full replacement, switch to the on-device library in More before opening this backup.")
+                            #else
                             Text("Your library syncs with iCloud. Replacement is only available in the local edition.")
+                            #endif
                         }
-                        #endif
+                    } else if events && localLibrary {
+                        Button("Replace On-Device Library and Calendar…", role: .destructive) { replacing = true }
                     } else if events {
-                        Text("To replace local data, select one component at a time.")
+                        Text("Deselect the synced library to replace only the on-device calendar.")
                     }
                     Text(
-                        "Recover adds missing records from a trusted backup. Existing items stay unchanged. Event conflicts in local and readable account calendars skip the incoming series. Recovered meetings may sync to your devices."
+                        "Recover adds missing records from a trusted backup. Existing items stay unchanged. Event conflicts in local and readable account calendars skip the incoming series." + (localLibrary ? " Meetings stay in the on-device library." : " Recovered meetings may sync to your devices.")
                     )
                 }.formStyle(.grouped)
                     .navigationTitle("Review Recovery")
-                    .alert(events ? "Replace the entire on-device calendar?" : "Replace all local meetings and folders?", isPresented: $replacing) {
+                    .alert(replacementTitle, isPresented: $replacing) {
                         Button("Replace", role: .destructive) { restore(meetings, events, true) }
                         Button("Cancel", role: .cancel) {}
                     } message: {

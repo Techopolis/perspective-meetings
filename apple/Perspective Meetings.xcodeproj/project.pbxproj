@@ -460,7 +460,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				"CODE_SIGN_ENTITLEMENTS[sdk=iphone*]" = "Perspective Meetings/Mobile.entitlements";
 				"CODE_SIGN_ENTITLEMENTS[sdk=xr*]" = "Perspective Meetings/Mobile.entitlements";
-				CURRENT_PROJECT_VERSION = 46;
+				CURRENT_PROJECT_VERSION = 50;
 				DEVELOPMENT_ASSET_PATHS = "\"Perspective Meetings/Preview Content\"";
 				DEVELOPMENT_TEAM = M9SNPTXA44;
 				ENABLE_HARDENED_RUNTIME = YES;
@@ -506,7 +506,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				"CODE_SIGN_ENTITLEMENTS[sdk=iphone*]" = "Perspective Meetings/Mobile.entitlements";
 				"CODE_SIGN_ENTITLEMENTS[sdk=xr*]" = "Perspective Meetings/Mobile.entitlements";
-				CURRENT_PROJECT_VERSION = 46;
+				CURRENT_PROJECT_VERSION = 50;
 				DEVELOPMENT_ASSET_PATHS = "\"Perspective Meetings/Preview Content\"";
 				DEVELOPMENT_TEAM = M9SNPTXA44;
 				ENABLE_HARDENED_RUNTIME = YES;
@@ -549,7 +549,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = MeetingsWidget/MeetingsWidget.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 46;
+				CURRENT_PROJECT_VERSION = 50;
 				DEVELOPMENT_TEAM = M9SNPTXA44;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = MeetingsWidget/Info.plist;
@@ -576,7 +576,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = MeetingsWidget/MeetingsWidget.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 46;
+				CURRENT_PROJECT_VERSION = 50;
 				DEVELOPMENT_TEAM = M9SNPTXA44;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = MeetingsWidget/Info.plist;

@@ -240,3 +240,13 @@ func daylightSaving(month: Int, day: Int, hours: Int) throws {
     #expect(!InvitationAddress.valid("bob example.com"))
     #expect(!InvitationAddress.valid("bob@"))
 }
+
+@Test func rejectUnsafeInvitationRecipients() {
+    let event = Schedule(title: "Test", start: Date(), end: Date().addingTimeInterval(600), zone: "UTC")
+    for value in ["person@example.com\r\nATTENDEE:mailto:other", "name@example.com?bcc=extra",
+                  "me%0d%0a@example.com", "me\u{0}@example.com", "a,b@example.com"] {
+        #expect(!InvitationAddress.valid(value))
+        #expect(CalendarFile.invitation(event, organizer: "user@example.com", attendees: [value]).isEmpty)
+    }
+    #expect(InvitationAddress.valid("demo+meeting@example.com"))
+}
